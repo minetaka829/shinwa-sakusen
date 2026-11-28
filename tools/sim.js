@@ -39,12 +39,30 @@
     var origClip = window.clip;
     window.clip = function (f) { if (/^sfx-/.test(f)) log({ k: 'sfx', t: f }); return origClip(f); };
     window.spReady = function () { return true; };
+    // Spotify の模擬。いま流している曲・プレイリストを覚えて、本物と同じ形で答える。
+    // sp=flaky: ときどき圏外（通信の失敗）・アプリが眠っている（再生先なし）・混んでいる（429）・連携の期限切れ（401）にする
+    var spq = new URLSearchParams(location.search).get('sp'), spNow = { uris: null, ctx: null, playing: false }, spRnd = (function () { var x = 777; return function () { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; }; })();
+    function res(status, body) { return Promise.resolve({ ok: status < 300, status: status, headers: { get: function () { return '5'; } }, json: function () { return Promise.resolve(body || {}); } }); }
     window.spApi = function (p, o) {
+      if (spq === 'flaky') {
+        var r = spRnd();
+        if (r < 0.15) { log({ k: 'spotify', t: 'FAIL(圏外) ' + p.replace(/\?.*/, '') }); return Promise.reject(new TypeError('Load failed')); }
+        if (r < 0.18) { log({ k: 'spotify', t: 'FAIL(429) ' + p.replace(/\?.*/, '') }); return res(429, { error: { status: 429, message: 'API rate limit exceeded' } }); }
+        if (r < 0.20 && p === '/me/player/devices') { log({ k: 'spotify', t: 'FAIL(アプリが眠っている) ' + p }); return res(200, { devices: [] }); }
+      }
       log({ k: 'spotify', t: (o && o.method || 'GET') + ' ' + p.replace(/\?.*/, '') + (o && o.body ? ' ' + o.body : '') });
-      if (p === '/me/player/devices') return Promise.resolve({ ok: true, status: 200, json: function () { return { devices: [{ id: 'ph', type: 'Smartphone', is_active: true }] }; } });
-      if (p.indexOf('currently-playing') >= 0) return Promise.resolve({ ok: true, status: 200, json: function () { return { item: { duration_ms: 200000 }, progress_ms: 2000 }; } });
-      if (p === '/me/player') return Promise.resolve({ ok: true, status: 200, json: function () { return { is_playing: true }; } });
-      return Promise.resolve({ ok: true, status: 204, json: function () { return {}; } });
+      if (p === '/me/player/devices') return res(200, { devices: [{ id: 'mac', type: 'Computer', is_active: true }, { id: 'ph', type: 'Smartphone', is_active: false }] });
+      if (/^\/me\/player\/play/.test(p) && o && o.body) {
+        var b = JSON.parse(o.body); spNow = { uris: b.uris || null, ctx: b.context_uri || null, playing: true, at: Date.now(), off: (b.offset && b.offset.position) || 0 };
+        if (p.indexOf('device_id=ph') < 0) log({ k: 'error', t: 'スマホ以外で再生: ' + p });
+      }
+      if (p.indexOf('currently-playing') >= 0) {
+        // 1曲200秒として、流しはじめてからの時間で何曲目のどこかを答える（最後の曲は終わりの手前で止める）
+        var u = spNow.uris, el = Date.now() - (spNow.at || Date.now()), k = u ? Math.min(u.length - 1, (spNow.off || 0) + Math.floor(el / 200000)) : 0;
+        return res(200, { is_playing: spNow.playing, item: { id: u ? u[k].split(':')[2] : 'pl-track', duration_ms: 200000 }, progress_ms: u && k === u.length - 1 ? Math.min(199000, el - (k - (spNow.off || 0)) * 200000) : el % 200000 });
+      }
+      if (p === '/me/player' && !(o && o.method)) return res(200, { is_playing: spNow.playing, device: { id: 'ph' }, context: spNow.ctx ? { uri: spNow.ctx } : null });
+      return res(204);
     };
     // 到着したら写真を1枚撮ったことにする
     var origArrive = window.arrive;

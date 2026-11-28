@@ -303,8 +303,8 @@ function tick(){
 }
 function approachItems(mustOnly){
   var m=M();
-  return once('ap'+day+'-'+idx, legRest(mustOnly).concat([{sfx:'approach'}], replaced('approach',idx)?[]:lines(m.ap), storyItems('approach',idx), [{music:'approach'}]));
-}
+  return once('ap'+day+'-'+idx, legRest(mustOnly).concat([{sfx:'approach'}], replaced('approach',idx)?[]:lines(m.ap), storyItems('approach',idx), m.final?[]:[{music:'approach'}]));
+} // 宿・帰り道（その日の最後）に着くときは、緊張の曲にしない
 function departItems(i){ return i<0?[]:once('dep'+day+'-'+i, storyItems('depart',i)); }
 // roadside guide, cautions, hidden missions and detours along the way
 function near(p,r0){ return (p.to==null||p.to===idx) && hav(pos,p.ll)<(p.r||r0); }
@@ -764,9 +764,10 @@ $('gourmetList').onchange=function(e){
 };
 
 /* ===================== SPOTIFY =====================
-   Authorization Code with PKCE (no secret). Needs SPOTIFY_ID (story.js) and Premium.
-   Plays the mission's playlist on the phone's Spotify app when the BGM changes. */
-var SP_KEY='mythops-sp', SP_REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
+   PKCE 方式でログイン（秘密の値は持たない）。SPOTIFY_ID（story.js）と Premium が要る。
+   ふだんはドライブ用のプレイリスト、場面では MUSIC の曲。終わったらプレイリストに戻る。
+   Spotify が使えなくても（圏外・アプリが眠っている・連携切れ）物語は声だけで進む。 */
+var SP_KEY='mythops-sp', SP_REDIRECT=location.origin+location.pathname.replace(/index\.html$/,''), SP_WAIT=8000;
 function spTok(){ try{return JSON.parse(localStorage.getItem(SP_KEY)||'null');}catch(e){return null;} }
 function spReady(){ return !!(SPOTIFY_ID&&spTok()); }
 function b64url(buf){ return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
@@ -777,114 +778,209 @@ function spLogin(){
     location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({response_type:'code',client_id:SPOTIFY_ID,redirect_uri:SP_REDIRECT,code_challenge_method:'S256',code_challenge:b64url(h),scope:'user-modify-playback-state user-read-playback-state'});
   });
 }
+// 電波の弱い山道で返事を待ち続けない（遅れて届いた古い指示が、あとの曲を上書きしないように）
+function spFetch(url,opt){
+  opt=Object.assign({},opt||{});
+  var ac=window.AbortController?new AbortController():null, t=ac?setTimeout(function(){ ac.abort(); },SP_WAIT):0;
+  if(ac) opt.signal=ac.signal;
+  return fetch(url,opt).then(function(r){ clearTimeout(t); return r; },function(e){ clearTimeout(t); throw e; });
+}
 function spSave(j){ var t={a:j.access_token,r:j.refresh_token||(spTok()||{}).r,x:Date.now()+(j.expires_in-60)*1000}; localStorage.setItem(SP_KEY,JSON.stringify(t)); return t; }
-function spToken(body){ return fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)}).then(function(r){ if(!r.ok) throw r.status; return r.json(); }).then(spSave); }
+function spToken(body){ return spFetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)}).then(function(r){ if(!r.ok) throw r.status; return r.json(); }).then(spSave); }
 var spRefreshing=null;
 function spAccess(){
   var t=spTok(); if(!t) return Promise.reject('none');
   if(Date.now()<t.x) return Promise.resolve(t.a);
-  // one refresh at a time; a refused refresh token means signing in again
+  // 更新は一度に1つ。更新を断られたら連携し直し（電波が切れただけなら、連携は消さない）
   return spRefreshing||(spRefreshing=spToken({grant_type:'refresh_token',refresh_token:t.r,client_id:SPOTIFY_ID}).then(function(n){ spRefreshing=null; return n.a; },function(e){
     spRefreshing=null;
-    if(e===400||e===401){ localStorage.removeItem(SP_KEY); spNote('Spotify の連携が切れました。メニューから、もう一度連携してください。'); renderSpotify(); }
+    if(e===400||e===401){ localStorage.removeItem(SP_KEY); renderSpotify(); spNote('Spotify の連携が切れました。メニューから、もう一度連携してください。'); }
     throw e;
   }));
 }
-function spApi(path,opt){ return spAccess().then(function(a){ opt=opt||{}; opt.headers={'Authorization':'Bearer '+a,'Content-Type':'application/json'}; return fetch('https://api.spotify.com/v1'+path,opt); }); }
-// scene music: a mood track for a moment of the story, then back to the drive playlist
-var musicOn=false, cueN=0, backTimer=null, curCue=null, cueAt=0;
-function cue(name){
-  if(!spReady()) return;
-  if(phase==='onsite' && (name==='drive'||name==='enemy'||name==='approach')) return; // out of the car
-  var home=name==='drive' && day===2 && M().final && MUSIC.home.length;
-  if(name==='drive' && curCue==='drive' && !home) return; // already on the drive playlist: don't restart it
-  // let a scene's own theme (start, enemy, climax) play for a while before the approach cue takes over
-  if(name==='approach' && /start|enemy|climax/.test(curCue||'') && Date.now()-cueAt<150000) return;
-  if(name==='approach' && curCue==='home') return; // the way home keeps its songs
-  var my=++cueN; curCue=home?'home':name; cueAt=Date.now();
-  clearTimeout(backTimer); musicOn=true;
-  spDevice().then(function(dv){
-    if(!dv||my!==cueN) return;
-    if(name==='drive' && !home){
-      return spApi('/me/player/shuffle?state=true&device_id='+dv,{method:'PUT'}).catch(function(){}).then(function(){
-        return spApi('/me/player/play?device_id='+dv,{method:'PUT',body:JSON.stringify({context_uri:'spotify:playlist:'+DRIVE_PLAYLIST.id})});
-      }).then(function(r){ return spCheck(r,'「'+DRIVE_PLAYLIST.n+'」'); }).then(function(ok){ if(ok===true){ var prev=$('spState').textContent; spNote((/流せません/.test(prev)?prev+'　かわりに':'連携中：')+'「'+DRIVE_PLAYLIST.n+'」を再生'); } });
-    }
-    var ids=home?MUSIC.home:(MUSIC[name]||[]);
-    if(!ids.length) return cue('drive');
-    return spApi('/me/player/play?device_id='+dv,{method:'PUT',body:JSON.stringify({uris:ids.map(function(i){return 'spotify:track:'+i;})})}).then(function(r){ return spCheck(r,'場面の曲'); }).then(function(ok){
-      if(ok!==true){ if(name!=='drive') cue('drive'); return; }
-      spNote('連携中：場面の曲を再生');
-      if(home||name==='ending') return; // the way home and the ending play out
-      // when the mood track ends, go back to the drive playlist
-      setTimeout(function(){
-        spApi('/me/player/currently-playing').then(function(r){return r.status===200?r.json():null;}).then(function(j){
-          if(!j||!j.item||my!==cueN) return;
-          // back to the drive playlist when the track ends, but never in the middle of a story scene
-          var back=function(){ if(my!==cueN||phase==='onsite') return; if(speaking){ backTimer=setTimeout(back,5000); return; } cue('drive'); };
-          backTimer=setTimeout(back,Math.max(1000,j.item.duration_ms-(j.progress_ms||0)-1500));
-        }).catch(function(){});
-      },2500);
-    });
+var spWaitUntil=0; // 429: Spotify に言われた時刻までは呼ばない（続けて呼ぶと長く止められる）
+function spApi(path,opt,again){
+  if(Date.now()<spWaitUntil) return Promise.reject('wait');
+  return spAccess().then(function(a){
+    var o=Object.assign({},opt||{}); o.headers={'Authorization':'Bearer '+a,'Content-Type':'application/json'};
+    return spFetch('https://api.spotify.com/v1'+path,o);
+  }).then(function(r){
+    // 期限前なのに断られた: 一度だけ更新して聞き直す
+    if(r.status===401 && !again){ var t=spTok(); if(t){ t.x=0; localStorage.setItem(SP_KEY,JSON.stringify(t)); } return spApi(path,opt,true); }
+    if(r.status===429){ var s=+(r.headers&&r.headers.get('Retry-After'))||30; spWaitUntil=Date.now()+Math.min(s,3600)*1000; spNote('Spotify から少し待つように言われました（約'+Math.ceil(Math.min(s,3600)/60)+'分）。'); }
+    return r;
   });
 }
-// iOS may stop Spotify when the voice plays: if it was playing when the talk began, start it again after
+// 200 は中身、204 は「何も流れていない」。それ以外（429・5xx など）は失敗として扱う（「止まっている」と取りちがえない）
+function spJson(r){ if(r.status===200) return r.json(); if(r.status===204) return null; throw r.status; }
+/* 場面の曲: 物語の場面で1曲流し、終わったらドライブ用のプレイリストに戻る。
+   場面の曲は1曲くり返しにしておく。話の途中で曲が終わっても、Spotify が関係ない曲を続けて流さない */
+var musicOn=false, cueN=0, backTimer=null, curCue=null, cueAt=0;
+// 帰り道の曲を流し終えた日（アプリを開き直しても、頭から流し直さない）
+var homeDone=false; try{ homeDone=localStorage.getItem(SP_KEY+'-home')===ymdNow(); }catch(e){}
+var homeAt=0; // 帰り道の曲の何曲目まで進んだか（場面の曲で途切れたら、その曲から続ける）
+function setHomeDone(){ homeDone=true; try{ localStorage.setItem(SP_KEY+'-home',ymdNow()); }catch(e){} }
+function cue(name,force){ try{ cueGo(name,force); }catch(e){} } // 曲の不具合で物語を止めない
+function cueGo(name,force){
+  if(!spReady()) return;
+  if(phase==='onsite' && (name==='drive'||name==='enemy'||name==='approach')) return; // 車の外
+  var home=!!(name==='drive' && day===2 && M().final && MUSIC.home.length && !homeDone);
+  if(!force){
+    // もうプレイリスト（帰り道なら帰り道の曲）: 頭から流し直さない。止まっていたら続きから
+    if(name==='drive' && curCue===(home?'home':'drive')){ spKeep(); return; }
+    // 場面の曲（開始・敵・山場）は、しばらく接近の曲に替えない
+    if(name==='approach' && /start|enemy|climax/.test(curCue||'') && Date.now()-cueAt<150000) return;
+    if(name==='approach' && curCue==='home') return; // 帰り道は帰り道の曲のまま
+  }
+  var ids=(name==='drive'&&!home)?null:home?MUSIC.home:(MUSIC[name]||[]);
+  if(ids && !ids.length){ curCue=null; return cueGo('drive'); }
+  if(name==='ending') setHomeDone(); // エンディングのあとは、帰り道の曲を頭から流し直さない
+  var my=++cueN; curCue=home?'home':name; cueAt=Date.now(); spWant=null;
+  clearTimeout(backTimer); musicOn=true;
+  var what=ids?'場面の曲':'「'+DRIVE_PLAYLIST.n+'」';
+  spDevice().then(function(dv){
+    if(my!==cueN) return;
+    if(!dv){ spLater(name); return; }
+    var body=ids?{uris:ids.map(function(i){return 'spotify:track:'+i;})}:{context_uri:'spotify:playlist:'+DRIVE_PLAYLIST.id};
+    if(home && homeAt>0) body.offset={position:Math.min(homeAt,ids.length-1)};
+    return (ids?Promise.resolve():spApi('/me/player/shuffle?state=true&device_id='+dv,{method:'PUT'}).catch(function(){})).then(function(){
+      return spApi('/me/player/play?device_id='+dv,{method:'PUT',body:JSON.stringify(body)});
+    }).then(function(r){ return spCheck(r,what); }).then(function(ok){
+      if(my!==cueN) return;
+      if(ok!==true){
+        if(ok===404||ok>=500||ok===429) spLater(name); // アプリが眠っている・混んでいる: あとでもう一度
+        else if(ids){ curCue=null; cueGo('drive'); }
+        return;
+      }
+      // くり返し: プレイリストは全体を（終わっても似た曲に流れない）、1曲の場面はその曲を、帰り道の数曲はくり返さない
+      spApi('/me/player/repeat?state='+(!ids?'context':ids.length===1?'track':'off')+'&device_id='+dv,{method:'PUT'}).catch(function(){});
+      spNote('連携中：'+what+'を再生');
+      if(ids) spWatch(my,ids);
+    });
+  }).catch(function(){ if(my===cueN) spLater(name); });
+}
+// 場面の曲が終わったらプレイリストに戻す。話の途中なら話し終わるまで待つ（最長2分）
+function spWatch(my,ids){
+  var miss=0, waited=0;
+  function look(){
+    if(my!==cueN) return;
+    spApi('/me/player/currently-playing').then(spJson).then(function(j){
+      if(my!==cueN) return;
+      var k=j&&j.item?ids.indexOf(j.item.id):-1;
+      if(k<0){
+        if(j && j.item && j.is_playing && miss>=3) return; // だれかが別の曲を選んで流している: そのままにする
+        if(++miss>20) return;
+        backTimer=setTimeout(look,miss<4?5000:30000); return;
+      }
+      miss=0; if(curCue==='home') homeAt=k;
+      var rem=Math.max(1000,(j.item.duration_ms||0)-(j.progress_ms||0));
+      // 見に行くのは10秒以上あけて（応答がおかしくても呼びすぎない）
+      backTimer=k<ids.length-1?setTimeout(look,Math.max(10000,rem+3000)):setTimeout(back,Math.max(1000,rem-1500));
+    }).catch(function(){ if(my!==cueN||++miss>20) return; backTimer=setTimeout(look,30000); }); // 圏外: あとでもう一度見る（そのあいだ曲はくり返す）
+  }
+  function back(){
+    if(my!==cueN) return;
+    // 車の外（と出発前の点検）: プレイリストは始めず、くり返しだけ切って曲を自然に終わらせる
+    if(phase==='onsite'||!running){ spApi('/me/player/repeat?state=off',{method:'PUT'}).catch(function(){}); return; }
+    if(speaking && waited<120000){ waited+=5000; backTimer=setTimeout(back,5000); return; }
+    if(curCue==='home') setHomeDone();
+    curCue=null; cueGo('drive');
+  }
+  backTimer=setTimeout(look,2500);
+}
+// プレイリストのはずなのに止まっていたら（任務地で車を止めて Bluetooth が切れた等）、続きから流す。
+// だれかが選んで流している曲はそのまま。
+function spKeep(){
+  var my=cueN;
+  spApi('/me/player').then(spJson).then(function(j){
+    if(my!==cueN || (j&&j.is_playing)) return;
+    var ours=j && j.device && (curCue==='home' || (j.context&&j.context.uri==='spotify:playlist:'+DRIVE_PLAYLIST.id));
+    if(ours) return spApi('/me/player/play?device_id='+j.device.id,{method:'PUT'}).then(function(r){
+      if(r.ok||r.status===204||my!==cueN) return;
+      if(r.status===429||r.status>=500) spLater('drive',true); // 混んでいる: あとで続きから
+      else { curCue=null; cueGo('drive'); } // 続きがない: 流しはじめる
+    });
+    curCue=null; cueGo('drive');
+  }).catch(function(){ if(my===cueN) spLater('drive',true); });
+}
+// 届かなかった曲の指示（圏外・アプリが眠っている）は、45秒ごと・電波が戻ったとき・Spotify アプリから
+// 戻ってきたときに、もう一度。3分を過ぎた場面の曲は、もう場面に合わないのでプレイリストにする。
+var spWant=null, spRetryTimer=null;
+function spLater(name,keep){ spWant={n:name,at:Date.now(),keep:!!keep}; clearTimeout(spRetryTimer); spRetryTimer=setTimeout(spRetry,45000); }
+function spRetry(){
+  clearTimeout(spRetryTimer);
+  if(!spWant||!running||!spReady()) return;
+  var w=spWant, n=(w.n!=='drive' && Date.now()-w.at>180000)?'drive':w.n;
+  spWant=null;
+  // 続けるだけのはずだった（開き直し・休憩のあと）: 止まっていれば続きから。頭からは流し直さない
+  if(w.keep) cue('drive');
+  else { curCue=null; cue(n,n!=='drive'); }
+}
+window.addEventListener('online',function(){ setTimeout(spRetry,3000); });
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') setTimeout(spRetry,1500); });
+// 声が鳴ると iOS が Spotify を止めることがある: 話し始めに流れていたなら、話のあとで流し直す
 var wasPlaying=false;
 function musicNote(){
   wasPlaying=false;
   if(!spReady()||!musicOn||phase!=='drive') return;
-  spApi('/me/player').then(function(r){ return r.status===200?r.json():null; }).then(function(j){ wasPlaying=!!(j&&j.is_playing); }).catch(function(){});
+  spApi('/me/player').then(spJson).then(function(j){ wasPlaying=!!(j&&j.is_playing); }).catch(function(){});
 }
 function musicCheck(){
   if(!spReady()||!musicOn||!wasPlaying||phase!=='drive') return;
   setTimeout(function(){
     if(speaking) return;
-    spApi('/me/player').then(function(r){ return r.status===200?r.json():null; }).then(function(j){
+    spApi('/me/player').then(spJson).then(function(j){
       if(j && !j.is_playing && !speaking) spApi('/me/player/play',{method:'PUT'}).catch(function(){});
     }).catch(function(){});
   },1500);
 }
-function musicStop(){ if(!spReady()||!musicOn) return; musicOn=false; ++cueN; curCue=null; clearTimeout(backTimer); spApi('/me/player/pause',{method:'PUT'}).catch(function(){}); }
-// the phone's Spotify app, made the active player (a command to an idle device fails)
+// スマホの Spotify を再生先にする（再生先になっていない端末への指示は失敗する）。
+// スマホ（か車の Spotify）だけ。家でつけっぱなしのパソコンでは流さない。
 function spDevice(quiet){
-  return spApi('/me/player/devices').then(function(r){return r.json();}).then(function(j){
-    var ds=j.devices||[], dv=ds.filter(function(x){return x.is_active;})[0]||ds.filter(function(x){return x.type==='Smartphone';})[0]||ds[0];
+  return spApi('/me/player/devices').then(function(r){ if(!r.ok) throw r.status; return r.json(); }).then(function(j){
+    var ds=(j.devices||[]).filter(function(x){ return !x.is_restricted && (x.type==='Smartphone'||x.type==='Automobile'); });
+    var ph=ds.filter(function(x){ return x.type==='Smartphone'; });
+    var dv=ph.filter(function(x){return x.is_active;})[0]||ph[0]||ds.filter(function(x){return x.is_active;})[0]||ds[0];
     if(!dv){
       spNote('Spotify のアプリが見つかりません。一度 Spotify を開いてください。'); flashBgm();
-      // said aloud at most every 30 minutes, and not while the commander is gone
+      // 声で言うのは30分に1回まで。司令がいないあいだは言わない
       if(!quiet && running && !muted() && Date.now()-(spDevice.told||0)>30*60000){ spDevice.told=Date.now(); say(LINES.spNoDevice,{queue:true}); }
       return null;
     }
     if(dv.is_active) return dv.id;
-    return spApi('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[dv.id],play:false})}).then(function(){ return dv.id; });
-  }).catch(function(){ spNote('Spotify につながりません。'); return null; });
+    return spApi('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[dv.id],play:false})}).catch(function(){}).then(function(){ return dv.id; });
+  // 「つながらない」は通信の失敗のときだけ（連携切れ・429 は、それぞれの知らせを残す）
+  }).catch(function(e){ if(typeof e==='object') spNote('Spotify につながりません（電波が戻ったら、また流します）。'); return null; });
 }
-// a failed command is shown in the menu instead of passing silently
+// 失敗はメニューに出す（黙って流さない）。成功なら true、失敗なら HTTP の状態番号
 function spCheck(r,what){
   if(r.ok||r.status===204) return true;
-  return r.json().catch(function(){return {};}).then(function(j){ spNote(what+'を流せませんでした（'+r.status+(j.error&&j.error.message?'：'+j.error.message:'')+'）'); flashBgm(); return false; });
+  return r.json().catch(function(){return {};}).then(function(j){ spNote(what+'を流せませんでした（'+r.status+(j.error&&j.error.message?'：'+j.error.message:'')+'）'); flashBgm(); return r.status; });
 }
 function spNote(t){ $('spState').textContent=t; }
 function flashBgm(){ ['bgmCard','menuBtn'].forEach(function(id){var e=$(id);e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash');}); }
 function renderSpotify(){
   $('spRow').hidden=!SPOTIFY_ID;
   $('spLogin').hidden=spReady(); $('spPlayNow').hidden=!spReady();
-  if(!spReady()) spNote('連携すると、場面に合わせて曲が自動で切りかわります（Premium が必要）。');
+  if(!spReady()){ if(!/連携が切れました/.test($('spState').textContent)) spNote('連携すると、場面に合わせて曲が自動で切りかわります（Premium が必要）。'); }
   else if(!$('spState').textContent||/連携すると/.test($('spState').textContent)) spNote('Spotify と連携中。ふだんは「'+DRIVE_PLAYLIST.n+'」、山場では場面の曲が流れます。');
 }
 $('spLogin').onclick=spLogin;
-$('spPlayNow').onclick=function(){ cue('drive'); };
-// back from Spotify's sign-in page
+$('spPlayNow').onclick=function(){ curCue=null; cue('drive',true); };
+// Spotify のログイン画面から戻ってきたとき
 (function spReturn(){
-  var q=new URLSearchParams(location.search), code=q.get('code');
+  var q=new URLSearchParams(location.search), code=q.get('code'), v=localStorage.getItem(SP_KEY+'-v');
+  if(q.get('error')){ history.replaceState(null,'',SP_REDIRECT); $('startNote').textContent='Spotify との連携が取り消されました。'; return; }
   if(!code||!SPOTIFY_ID) return;
   history.replaceState(null,'',SP_REDIRECT);
-  spToken({grant_type:'authorization_code',code:code,redirect_uri:SP_REDIRECT,client_id:SPOTIFY_ID,code_verifier:localStorage.getItem(SP_KEY+'-v')||''})
-    .then(function(){ $('startNote').textContent='Spotify と連携しました。'; renderSpotify(); })
+  // 別の場所（ホーム画面のアプリではなく Safari）で始めたログイン: このアプリには仕上げる鍵がない
+  if(!v){ $('startNote').textContent='Spotify との連携を終えられませんでした。ホーム画面のアプリから「Spotify と連携する」を押してください。'; return; }
+  spToken({grant_type:'authorization_code',code:code,redirect_uri:SP_REDIRECT,client_id:SPOTIFY_ID,code_verifier:v})
+    .then(function(){ localStorage.removeItem(SP_KEY+'-v'); $('startNote').textContent='Spotify と連携しました。'; renderSpotify(); })
     .catch(function(){ $('startNote').textContent='Spotify との連携に失敗しました。もう一度試してください。'; });
 })();
 renderSpotify();
-if(spReady()) $('startNote').textContent='Spotify：先に Spotify のアプリを開いて何か1曲再生し、このアプリにもどってから「任務開始」を押してください。';
+if(spReady() && !$('startNote').textContent) $('startNote').textContent='Spotify：先に Spotify のアプリを開いて何か1曲再生し、このアプリにもどってから「任務開始」を押してください。';
 
 /* ===================== WIRING ===================== */
 var mode='real';
@@ -942,7 +1038,9 @@ $('go').onclick=function(){
   // the day's checks: fuel, and places closed today (said once)
   if(DAY_NOTE[day]) play(once('note'+day,lines(DAY_NOTE[day])),{queue:true});
   for(var c=i;c<D().m.length;c++) if(!ST.done[key(c)]) play(siteCheck(c,c===i&&!wasOnsite),{queue:true});
-  if(first) cue('start'); // reopening keeps whatever music is on
+  if(first) cue('start');
+  // 開き直し: 流れている曲はそのまま。止まっていたら続きから（任務地にいるあいだは流さない）
+  else if(phase==='drive'){ curCue=(day===2&&M().final)?'home':'drive'; cue('drive'); }
   if(demo){ startDemo(); } else startGps();
   startClock();
 };
