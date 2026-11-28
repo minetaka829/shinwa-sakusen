@@ -3,7 +3,7 @@
 (function () {
   var K = 100; // 時計の速さ（1秒を100秒として進める）
   var RealDate = Date, realNow = performance.now.bind(performance);
-  var base = new RealDate('2026-12-05T08:30:00+09:00').getTime(), real0 = realNow();
+  var base = new RealDate('2026-12-06T08:30:00+09:00').getTime(), real0 = realNow();
   function now() { return base + (realNow() - real0) * K; }
   function FakeDate() {
     var a = Array.prototype.slice.call(arguments);
@@ -88,7 +88,7 @@
       ST = fresh({});
     }
     var rnd = (function () { var x = 12345; return function () { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; }; })();
-    var starts = ['2026-12-05T08:30:00+09:00', '2026-12-06T08:45:00+09:00', '2026-12-07T08:30:00+09:00'];
+    var starts = ['2026-12-06T08:30:00+09:00', '2026-12-07T08:45:00+09:00', '2026-12-08T08:30:00+09:00'];
     function runDay(d, again) {
       if (d > 2) {
         log({ k: 'state', t: JSON.stringify({ mute: ST.mute, onsite: ST.onsite }) });
