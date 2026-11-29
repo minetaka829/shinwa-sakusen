@@ -202,6 +202,7 @@ var READY_MANUAL=[
   ['gmap','Google マップのアプリを入れて、CarPlay で映ることを確かめた'],
   ['back','「ナビ開始」でナビが始まったら、iPhone の画面はこのアプリに戻す（車の画面は Google マップのまま。戻さないと司令が話せない）'],
   ['lock','設定 → 画面表示と明るさ → 自動ロック を「なし」にした（走行中に画面が消えると、司令が止まる）'],
+  ['power','設定 → バッテリー → 低電力モード を切った（入れたままだと自動ロックが30秒になり、走行中に画面が消える）'],
   ['book','宿と食事の予約をした（予約の一覧は Claude から渡されたもの）'],
   ['tire','冬用タイヤ（またはチェーン）を用意した'],
   ['volume','マナーモードを切り、音量を上げた']
@@ -231,11 +232,21 @@ function openReady(){
   if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().then(function(p){
     navigator.storage.estimate().then(function(e){ setRow('keep','保存した声と映像を消されないようにする',p?'ok':'ng',(p?'許可されました':'許可されませんでした。ホーム画面のアイコンから開くと許可されやすくなります')+'（使用 '+Math.round((e.usage||0)/1048576)+'MB）'); });
   }); else setRow('keep','保存した声と映像を消されないようにする','ng','この端末では確かめられません');
-  navigator.geolocation.getCurrentPosition(function(p){ setRow('geo','位置情報','ok','精度 約'+Math.round(p.coords.accuracy)+'m'); },
-    function(){ setRow('geo','位置情報','ng','許可されていません。設定 → Safari（またはホーム画面のアプリ）→ 位置情報 を「使用中のみ許可」に'); },{timeout:15000});
+  checkGeo();
   if(!spReady()) setRow('sp','Spotify','ng','まだ連携していません','連携する');
   else spDevice(true).then(function(id){ setRow('sp','Spotify',id?'ok':'ng',id?'つながりました':'Spotify のアプリを一度開いて、何か再生してから戻ってください','もう一度確かめる'); });
   setRow('wake','走行中も画面を消さない','wakeLock' in navigator?'ok':'ng',('wakeLock' in navigator?'使えます。ただし iOS 18.4 より前のホーム画面アプリでは効かないことがあります。':'この iPhone では使えません。')+'念のため、設定 → 画面表示と明るさ → 自動ロック を「なし」に');
+}
+// 位置情報: 粗すぎる位置（200m 超）は走行中に使わない（app.js の onFix）ので、OK にしない
+function checkGeo(){
+  setRow('geo','位置情報');
+  navigator.geolocation.getCurrentPosition(function(p){
+    var acc=Math.round(p.coords.accuracy);
+    if(acc<=200) setRow('geo','位置情報','ok','精度 約'+acc+'m');
+    else setRow('geo','位置情報','ng','精度 約'+acc+'m。ずれが大きく、このままでは案内が進みません。設定 → プライバシーとセキュリティ → 位置情報サービス で、このアプリ（または Safari の Web サイト）の「正確な位置情報」をオンにして、窓の近くか外でもう一度確かめてください','もう一度確かめる');
+  },function(e){
+    setRow('geo','位置情報','ng',e.code===1?'許可されていません。設定 → Safari（またはホーム画面のアプリ）→ 位置情報 を「使用中のみ許可」に':'位置を取れませんでした。窓の近くか外で、もう一度確かめてください','もう一度確かめる');
+  },{enableHighAccuracy:true,timeout:15000});
 }
 // 実機での確認: 声を1文鳴らして、最後まで再生できたか（聞こえたかは本人が印をつける）
 function testVoice(id,label){
@@ -267,6 +278,7 @@ $('readyCopy').onclick=copyReady;
 $('readyClose').onclick=function(){ $('ready').hidden=true; };
 $('readyList').onclick=function(e){
   var a=e.target.getAttribute('data-act'); if(a==='sp') spReady()?openReady():spLogin();
+  if(a==='geo') checkGeo();
   if(a==='tvoice') testVoice('tvoice','司令の声が鳴るか');
   if(a==='tmix'){ if(!spReady()){ setRow('tmix','Spotify の曲と声が同時に聞こえるか','ng','先に Spotify と連携してください','曲と声を鳴らす'); return; } cue('start'); setRow('tmix','Spotify の曲と声が同時に聞こえるか','','曲を流しています。3秒後に司令が話します'); setTimeout(function(){ testVoice('tmix','Spotify の曲と声が同時に聞こえるか'); },3500); }
   if(a==='tfilm') testFilm();
