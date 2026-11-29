@@ -21,6 +21,15 @@ var demoMode=false;
 function save(){if(demoMode)return;try{localStorage.setItem('mythops-v1',JSON.stringify(ST));}catch(e){}}
 function fresh(s){s.done=s.done||{};s.idx=s.idx||{};s.heard=s.heard||{};s.km=s.km||{};s.talk=s.talk||{};s.gourmet=s.gourmet||{};return s;}
 var ST=fresh(load());
+// 旅が始まる前に「任務開始」を押した記録は、当日まで持ちこまない（違う日が選ばれ、最初の案内が飛ぶため）。
+// 旅の中で一度でも始めていれば何も消さない。準備点検の印だけは残す
+var TRIP_START='2026-12-06';
+function dropPreTrip(s,today){
+  var st=s.started||{};
+  if(today<TRIP_START || Object.keys(st).some(function(d){ return st[d]>=TRIP_START; })) return s;
+  return fresh(s.ready?{ready:s.ready}:{});
+}
+ST=dropPreTrip(ST,ymdNow());
 function R(d){return (window.ROUTE&&ROUTE[d])||{};}
 
 /* boss (original guide character: a white serpent commander in shades and a headset) */
@@ -1010,7 +1019,7 @@ $('briefBtn').onclick=function(){
 };
 $('go').onclick=function(){
   demo=(mode==='demo');
-  if(demoMode&&!demo){ demoMode=false; ST=fresh(load()); }
+  if(demoMode&&!demo){ demoMode=false; ST=dropPreTrip(fresh(load()),ymdNow()); }
   day=+$('daysel').value; ST.day=day; if(!demo){ ST.started=ST.started||{}; ST.started[day]=ymdNow(); } save();
   if(demo){ demoMode=true; ST=fresh({day:day}); }
   stopVoice(); clearInterval(demoTimer); if(watchId!=null) navigator.geolocation.clearWatch(watchId); watchId=null;
