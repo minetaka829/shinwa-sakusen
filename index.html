@@ -110,6 +110,11 @@ button.done{min-height:68px;font-size:21px}
 .console .bar,.console .sub,.console .acts{position:relative;z-index:2}
 .resume{position:absolute;left:16px;right:16px;bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:6;min-height:64px;font-size:19px;box-shadow:0 8px 30px #000a}
 .bossWrap canvas{grid-area:1/1;position:relative}
+.hushBtn{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(76px + env(safe-area-inset-top,0px));z-index:6;min-height:44px;font-size:14px;border-radius:999px;opacity:.9}
+.late{position:absolute;left:16px;right:16px;top:calc(130px + env(safe-area-inset-top,0px));z-index:7;box-shadow:0 8px 30px #000a;border-color:var(--gold)}
+.late p{margin:0;font-weight:900;font-size:17px;line-height:1.6}
+.late .startBtns button{min-height:56px}
+.missionBtn{min-height:68px;font-size:17px}
 .bossWrap canvas+canvas{z-index:1} /* 口とまぶたは絵より上 */
 @keyframes jam{50%{transform:translate(3px,-2px);filter:hue-rotate(140deg) saturate(2)}}
 .glist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
@@ -286,8 +291,12 @@ details summary{cursor:pointer;font-weight:900;color:var(--sub);min-height:40px;
   </header>
   <div class="stage" id="bossBox"><div class="bossWrap" id="bossWrap"><canvas id="bossCv" aria-hidden="true"></canvas><canvas id="bossFx" aria-hidden="true"></canvas></div><svg viewBox="0 0 240 240" aria-hidden="true" id="boss"></svg></div>
   <button class="primary resume" id="resumeVoice" hidden>▶ タップで司令の声を再開</button>
+  <button class="primary resume" id="hushResume" hidden>▶ 話の続きを聞く</button>
+  <button class="hushBtn" id="hushBtn" hidden>静かにする</button>
+  <div class="card late" id="late" hidden role="status"><p>時間が押しています。<br>次の任務地は、とばせます。</p>
+    <div class="startBtns"><button class="primary" id="lateSkip">とばす</button><button id="lateGo">このまま行く</button></div></div>
   <div class="sub" id="sub" aria-live="polite"><span class="who" id="who">ヤマタ司令</span><span id="say"></span></div>
-  <div class="acts"><a class="btn primary done" id="navBtn" hidden target="_blank" rel="noopener">ナビ開始（Google マップ）</a><button class="photo" id="photoBtn" hidden aria-label="写真を撮る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>写真</button><button class="primary done" id="doneBtn" hidden>任務完了</button><button class="primary done" id="carBtn" hidden>車にもどった</button></div>
+  <div class="acts"><a class="btn primary done" id="navBtn" hidden target="_blank" rel="noopener">ナビ開始（Google マップ）</a><button class="photo" id="photoBtn" hidden aria-label="写真を撮る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>写真</button><button class="missionBtn" id="missionBtn" hidden>任務</button><button class="primary done" id="doneBtn" hidden>任務完了</button><button class="primary done" id="carBtn" hidden>車にもどった</button></div>
   <input type="file" accept="image/*" capture="environment" id="photoIn" hidden>
 </section>
 
@@ -377,6 +386,7 @@ details summary{cursor:pointer;font-weight:900;color:var(--sub);min-height:40px;
     <button id="importBtn">もう1台のスマホの写真を取りこむ</button>
     <input type="file" accept="image/*" multiple id="importIn" hidden>
     <p class="small" id="importState">AirDrop などで受け取った写真を選ぶと、撮った場所と時刻から、どの任務の写真かを自動で振り分けます。</p>
+    <button id="photoSave" hidden>撮った写真をまとめて保存</button>
     <button class="primary" id="reportSave">画像にして保存・共有</button>
     <button id="reportPrint">印刷用に開く（PDF）</button>
   </div>

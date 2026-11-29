@@ -88,7 +88,7 @@
       ST = fresh({});
     }
     var rnd = (function () { var x = 12345; return function () { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; }; })();
-    var starts = ['2026-12-06T08:30:00+09:00', '2026-12-07T08:45:00+09:00', '2026-12-08T08:30:00+09:00'];
+    var starts = ['2026-12-06T08:30:00+09:00', '2026-12-07T08:30:00+09:00', '2026-12-08T07:45:00+09:00'];
     function runDay(d, again) {
       if (d > 2) {
         log({ k: 'state', t: JSON.stringify({ mute: ST.mute, onsite: ST.onsite }) });

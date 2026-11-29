@@ -70,10 +70,14 @@ function targetFile(d,i){
 }
 function showFilm(kind,name,title,rows,opt){
   var box=$('film'), v=$('filmV'); opt=opt||{};
-  v.onended=opt.onEnded||null; v.ontimeupdate=opt.onTime||null; $('filmPop').hidden=true;
+  v.ontimeupdate=opt.onTime||null; $('filmPop').hidden=true;
   filmKind=kind; $('filmTtl').textContent=title;
   $('filmFile').innerHTML=(rows||[]).map(function(r,k){ return '<div class="row" style="animation-delay:'+(0.6+k*0.35)+'s"><span>'+escapeHtml(r[0])+'</span><b>'+escapeHtml(r[1])+'</b></div>'; }).join('');
   v.hidden=true; v.controls=false; box.hidden=false; filmFast=0; var my=++showFilm.n;
+  // 流れ終わったら10秒で閉じる（下のボタンをかくし続けない）。再生できないときも75秒で閉じる
+  function shut(ms){ clearTimeout(showFilm.t); showFilm.t=setTimeout(function(){ if(my===showFilm.n && !box.hidden) closeFilm(); },ms); }
+  v.onended=function(){ shut(10000); if(opt.onEnded) opt.onEnded(); };
+  shut(75000);
   $('filmNav').hidden=kind!=='leg'; if(kind==='leg') $('filmNav').href=navUrl(day,idx);
   if(!name || !hasFilm(name)) return;
   // 映像は保存済みのものを blob にして流す（iPhone は Service Worker 経由の動画を途中から読めないため）
@@ -89,7 +93,7 @@ function showFilm(kind,name,title,rows,opt){
 }
 showFilm.n=0;
 function closeFilm(){
-  reelUrls.forEach(function(u){ URL.revokeObjectURL(u); }); reelUrls=[]; clearTimeout(dayReel.t);
+  reelUrls.forEach(function(u){ URL.revokeObjectURL(u); }); reelUrls=[]; clearTimeout(dayReel.t); clearTimeout(showFilm.t);
   var v=$('filmV'); $('film').hidden=true; v.pause(); v.removeAttribute('src'); v.load();
   if(filmUrl){ URL.revokeObjectURL(filmUrl); filmUrl=null; }
   filmKind=null;

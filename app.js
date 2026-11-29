@@ -120,7 +120,7 @@ function fitSub(){
   box.style.setProperty('--subFs',fs+'px');
   while(fs>15 && $('say').scrollHeight>box.clientHeight-30){ fs-=1; box.style.setProperty('--subFs',fs+'px'); }
 }
-function stopVoice(){ if(window.enemyScreen){ enemyScreen(false); hideArt(); } $('resumeVoice').hidden=true; ourPause=!player.paused; gen++; clearTimeout(gapTimer); clearTimeout(guard); queue=[]; pending={}; speaking=false; current=null; player.pause(); if(window.speechSynthesis)speechSynthesis.cancel(); talking(false); }
+function stopVoice(){ hushed=false; renderHush(); if(window.enemyScreen){ enemyScreen(false); hideArt(); } $('resumeVoice').hidden=true; ourPause=!player.paused; gen++; clearTimeout(gapTimer); clearTimeout(guard); queue=[]; pending={}; speaking=false; current=null; player.pause(); if(window.speechSynthesis)speechSynthesis.cancel(); talking(false); }
 /* A story beat is marked as said only when its last line starts playing, so a beat cut off
    (app closed, day changed) comes back the next time its moment comes. */
 var pending={};
@@ -183,7 +183,9 @@ function say(text,opts){
 var guard=null, current=null;
 function nextItem(){
   clearTimeout(guard);
+  if(hushed){ speaking=false; current=null; talking(false); return; } // 静かにしている間は、話をためておく
   var my=++gen, it=queue.shift();
+  curItem=it;
   if(it==null){ speaking=false; current=null; talking(false); setWho('boss'); musicCheck(); return; }
   speaking=true;
   if(it.done) it.done.forEach(function(k){ delete pending[k]; heard(k); });
@@ -228,6 +230,25 @@ function nextItem(){
 function setWho(w){ var e=w==='enemy'; $('sub').classList.toggle('enemy',e); $('who').textContent=e?ENEMY_NAME:'ヤマタ司令'; $('bossBox').classList.toggle('jammed',e); if(window.enemyScreen) enemyScreen(e); }
 window.addEventListener('resize',fitSub);
 
+/* ===================== 静かにする ===================== */
+// 話している文の頭で止めて、続きは押すまでためておく（「声 OFF」とちがい、聞き逃さない）
+var hushed=false, curItem=null;
+function renderHush(){
+  var on=typeof running!=='undefined' && running && !$('console').hidden;
+  $('hushBtn').hidden=!on||hushed; $('hushResume').hidden=!on||!hushed;
+}
+function hush(){
+  if(hushed) return;
+  if(speaking && current && curItem) queue.unshift(curItem);
+  ourPause=!player.paused; gen++; clearTimeout(gapTimer); clearTimeout(guard); player.pause(); if(window.speechSynthesis)speechSynthesis.cancel();
+  hushed=true; speaking=false; current=null; talking(false); $('resumeVoice').hidden=true; setWho('boss'); if(window.hideArt) hideArt();
+  musicCheck(); renderHush();
+}
+function unhush(){ if(!hushed) return; hushed=false; renderHush(); if(!speaking) nextItem(); }
+$('hushBtn').onclick=hush;
+$('hushResume').onclick=unhush;
+setInterval(renderHush,1000);
+
 /* ===================== WAKE LOCK ===================== */
 var wake=null;
 function chip(id,text,ok){ $(id).textContent=text; $(id).className='chip '+(ok?'on':'off'); refreshWarn(); }
@@ -269,7 +290,7 @@ function setTarget(i,announce){
   idx=Math.max(0,Math.min(D().m.length-1,i)); ST.idx[day]=idx; ST.onsite=null;
   ST.legAt=ST.legAt||{}; if(!ST.legAt[key(idx)]) ST.legAt[key(idx)]=Date.now(); save();
   phase='drive'; slowSince=null; leftSince=null;
-  $('onsite').hidden=true; $('doneBtn').hidden=true; $('photoBtn').hidden=true;
+  $('onsite').hidden=true; $('doneBtn').hidden=true; $('photoBtn').hidden=true; $('missionBtn').hidden=true;
   $('tName').textContent=M().n;
   $('bgmName').textContent=DRIVE_PLAYLIST.n; $('bgmBtn').href='https://open.spotify.com/playlist/'+DRIVE_PLAYLIST.id;
   renderProgress();
@@ -340,7 +361,7 @@ function arrive(){
   if(phase!=='drive') return;
   phase='onsite'; slowSince=null; driveSince=null; ST.onsite={day:day,idx:idx}; ST.at=ST.at||{}; if(!(Date.now()-(ST.at[key(idx)]||0)<12*3600000)) ST.at[key(idx)]=Date.now(); save();
   var m=M(), pose=(POSE[day]||[])[idx];
-  $('onsite').hidden=false; $('doneBtn').hidden=false; $('photoBtn').hidden=false;
+  $('onsite').hidden=false; $('doneBtn').hidden=false; $('photoBtn').hidden=false; $('missionBtn').hidden=false;
   $('oName').textContent=m.n;
   $('oViv').hidden=!m.viv; $('oViv').textContent=m.viv||'';
   $('oMission').innerHTML='<b>任務</b>　'+escapeHtml(m.ms)+(pose?'<br><b>撮影</b>　'+escapeHtml(pose):'');
@@ -354,7 +375,7 @@ function arrive(){
 function complete(auto){
   if(phase!=='onsite') return; // once per mission (a double tap or a second GPS fix does nothing)
   phase='leaving'; leftSince=null; ST.onsite=null;
-  $('doneBtn').hidden=true; $('photoBtn').hidden=true;
+  $('doneBtn').hidden=true; $('photoBtn').hidden=true; $('missionBtn').hidden=true;
   ST.done[key(idx)]=1; save();
   var st=$('stamp'); st.hidden=false; setTimeout(function(){st.hidden=true;},1500);
   if(window.BossGL){ BossGL.act('bow'); setTimeout(function(){ BossGL.act('wag'); },1900); }
@@ -417,6 +438,39 @@ function renderProgress(){
   $('dayLbl').textContent=D().label; $('chapLbl').textContent=D().chap; $('dayLbl').style.color=D().col;
   renderGourmet();
 }
+
+/* ===================== 遅れたら、とばせる任務地を提案する ===================== */
+// いまから予定どおりに回ると、この先のどれかの締め切りに間に合わないか（予定は site.js の PLAN）
+function behind(i){
+  var t=Date.now();
+  for(var j=i;j<D().m.length;j++){
+    var L=NAV[key(j)], by=PLAN.by[key(j)];
+    if(L) t+=L.min*1.1*60000*(j===idx?legLeft():1);
+    if(by){ var p=by.split(':'), lim=new Date(); lim.setHours(+p[0],+p[1],0,0); if(t>lim.getTime()) return true; }
+    t+=(PLAN.stay[key(j)]||0)*60000;
+  }
+  return false;
+}
+// いまの区間が、あとどれだけ残っているか（0〜1）。位置がないときは、走り始めてからの時間で見る
+function legLeft(){
+  var from=idx>0?D().m[idx-1].ll:day>0?DAYS[day-1].m[DAYS[day-1].m.length-1].ll:START_POS[0];
+  if(pos) return Math.min(1,hav(pos,M().ll)/Math.max(1,hav(from,M().ll)));
+  var L=NAV[key(idx)], t0=(ST.legAt||{})[key(idx)];
+  return L&&t0?Math.max(0,1-(Date.now()-t0)/(L.min*60000)):1;
+}
+var lateKey=null;
+function lateCheck(){
+  var here=running && phase==='drive' && !$('console').hidden;
+  if(!here || lateKey!==key(idx)) $('late').hidden=true;
+  if(!here || demo || ymdNow()<TRIP_START || !PLAN.drop[key(idx)] || isHeard('late'+key(idx))) return;
+  if(pos && hav(pos,M().ll)<1500) return; // もう着くところなら言わない
+  if(!behind(idx)) return;
+  heard('late'+key(idx)); lateKey=key(idx); $('late').hidden=false;
+  play([{sfx:'alert'}].concat(lines(LINES.lateAsk)),{queue:true});
+}
+setInterval(lateCheck,5000);
+$('lateSkip').onclick=function(){ $('late').hidden=true; $('skip').onclick(); };
+$('lateGo').onclick=function(){ $('late').hidden=true; };
 
 /* ===================== DAY END: RECAP / ENDING ===================== */
 function recapText(d){
@@ -601,7 +655,7 @@ function addPhoto(file,to){
     img.onload=function(){ var s=Math.min(1,1600/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url); c.toBlob(ok,'image/jpeg',0.85); };
     img.onerror=function(){ ok(file); };
     img.src=url;
-  }).then(function(blob){ return db().then(function(d){ return new Promise(function(ok){ var tx=d.transaction('photos','readwrite'); tx.objectStore('photos').add({day:to.day,i:to.i,name:to.name,time:to.time,blob:blob}); tx.oncomplete=ok; tx.onerror=ok; }); }); });
+  }).then(function(blob){ return db().then(function(d){ return new Promise(function(ok){ var tx=d.transaction('photos','readwrite'); tx.objectStore('photos').add({day:to.day,i:to.i,name:to.name,time:to.time,blob:blob,imp:to.imp||0}); tx.oncomplete=ok; tx.onerror=ok; }); }); });
 }
 $('photoBtn').onclick=function(){ $('photoIn').click(); };
 // photos from the other phone (AirDrop etc.): each goes to the mission where it was taken
@@ -611,7 +665,7 @@ $('importIn').onchange=function(){
   var fs=[].slice.call(this.files||[]); this.value=''; if(!fs.length) return;
   var count={}, st=$('importState'); st.textContent='取りこみ中… 0 / '+fs.length;
   fs.reduce(function(p,f,k){ return p.then(function(){
-    return exifInfo(f).then(function(x){ var to=photoMission(x,f); count[to.name]=(count[to.name]||0)+1; st.textContent='取りこみ中… '+(k+1)+' / '+fs.length; return demoMode?null:addPhoto(f,to); });
+    return exifInfo(f).then(function(x){ var to=photoMission(x,f); to.imp=1; count[to.name]=(count[to.name]||0)+1; st.textContent='取りこみ中… '+(k+1)+' / '+fs.length; return demoMode?null:addPhoto(f,to); });
   }); },Promise.resolve()).then(function(){
     st.textContent=fs.length+'枚を取りこみました（'+Object.keys(count).map(function(n){ return n+' '+count[n]; }).join('、')+'）'; openReport();
   });
@@ -671,9 +725,29 @@ function openReport(){
     }).join('');
     var un=ps.filter(function(p){ return p.day<0; });
     if(un.length) html+='<section><h3>未分類（撮った場所と時刻が分からなかった写真）</h3><ul><li><span class="mk"></span><span class="ph">'+un.map(function(p){return '<img alt="" src="'+photoUrl(reportUrls,p.blob)+'">';}).join('')+'</span></li></ul></section>';
-    $('reportBody').innerHTML=html; $('report').hidden=false; prepareReport();
+    $('reportBody').innerHTML=html; $('report').hidden=false; prepareReport(); preparePhotos(ps);
   });
 }
+// このアプリで撮った写真を、iPhone の写真に残す（取りこんだ写真は、もともと写真にあるので除く）。
+// 一度に渡しすぎないよう20枚ずつ。ファイルは先に作っておき、押したときにすぐ共有する
+var photoBatches=[], photoAt=0;
+function photoLabel(){
+  var b=$('photoSave'), n=photoBatches.reduce(function(a,x){ return a+x.length; },0), from=photoAt*20+1;
+  b.hidden=!n;
+  if(n) b.textContent=photoAt>=photoBatches.length?n+'枚を渡しました（もう一度）':'撮った写真をまとめて保存（'+(n>20?from+'〜'+(from+photoBatches[photoAt].length-1)+'枚目／':'')+n+'枚）';
+}
+function preparePhotos(ps){
+  var own=ps.filter(function(p){ return !p.imp; }), files=own.map(function(p,k){ return new File([p.blob],'shinwa-'+('00'+(k+1)).slice(-3)+'.jpg',{type:'image/jpeg'}); });
+  photoBatches=[]; for(var i=0;i<files.length;i+=20) photoBatches.push(files.slice(i,i+20));
+  photoAt=0; photoLabel();
+}
+$('photoSave').onclick=function(){
+  if(photoAt>=photoBatches.length) photoAt=0;
+  var batch=photoBatches[photoAt], b=this; if(!batch) return;
+  function next(){ photoAt++; photoLabel(); }
+  if(navigator.canShare&&navigator.canShare({files:batch})) navigator.share({files:batch}).then(next,function(e){ if(e&&e.name!=='AbortError') b.textContent='もう一度押してください'; });
+  else { batch.forEach(function(f){ var a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; a.click(); }); next(); }
+};
 // one tall image per trip: title, then every mission with its first photo
 function reportImage(){
   return allPhotos().then(function(ps){
@@ -756,7 +830,7 @@ $('nameOk').onclick=function(){ var v=$('nameIn').value.trim(); if(v){ ST.bossNa
 function carCheck(){ var w=ST.carWait; $('carBtn').hidden=!(running && w && w.day===day && !isHeard('dep'+w.day+'-'+w.i)); }
 var afterCar=null; // what a skip right after a carBeat site had to say: it waits for the climax (the commander is still away until then)
 function fireCar(){ var w=ST.carWait; $('carBtn').hidden=true; if(!w) return; ST.carWait=null; save(); play(departItems(w.i),{queue:true}); if(afterCar){ var a=afterCar; afterCar=null; play(a,{queue:true}); } }
-$('carBtn').onclick=fireCar;
+$('carBtn').onclick=function(){ fireCar(); unhush(); };
 setInterval(carCheck,2000);
 $('endClose').onclick=function(){ clearInterval(endTimer); $('ending').hidden=true; var v=$('endV'); v.pause(); if(v.src){ URL.revokeObjectURL(v.src); v.removeAttribute('src'); } v.hidden=true; };
 
@@ -1053,7 +1127,7 @@ $('go').onclick=function(){
   if(demo){ startDemo(); } else startGps();
   startClock();
 };
-$('again').onclick=function(){ if(lastLine&&running) play(lastLine.filter(function(x){ return !x.fx && !x.music; }).map(function(x){ return x.done?Object.assign({},x,{done:null}):x; }),{queue:true,noRepeat:true}); $('menu').hidden=true; };
+$('again').onclick=function(){ unhush(); if(lastLine&&running) play(lastLine.filter(function(x){ return !x.fx && !x.music; }).map(function(x){ return x.done?Object.assign({},x,{done:null}):x; }),{queue:true,noRepeat:true}); $('menu').hidden=true; };
 $('voice').onclick=function(){ voiceOn=!voiceOn; this.setAttribute('aria-pressed',String(voiceOn)); this.querySelector('span').textContent=voiceOn?'声 ON':'声 OFF'; if(!voiceOn&&current){ player.pause(); if(window.speechSynthesis)speechSynthesis.cancel(); current.after(); } };
 $('here').onclick=function(){ if(running&&phase==='drive') arrive(); $('menu').hidden=true; };
 $('skip').onclick=function(){
@@ -1074,12 +1148,13 @@ $('doneBtn').onclick=function(){
   if(endReady){ $('doneBtn').hidden=true; openEnding(); return; }
   if(phase==='end'){ // the night's report, at the inn
     $('doneBtn').hidden=true;
-    recap([],true);
+    recap([],true); unhush();
     return;
   }
   complete(false);
 };
 $('menuBtn').onclick=function(){ this.classList.remove('flash'); renderSpotify(); $('navAlt').hidden=!(running && (NAV[day+'-'+idx]||{}).alt); $('menu').hidden=false; };
+$('missionBtn').onclick=function(){ $('menuBtn').onclick.call($('menuBtn')); };
 $('menuClose').onclick=function(){ $('menu').hidden=true; };
 $('menu').onclick=function(e){ if(e.target===this) this.hidden=true; };
 $('talkTgl').onclick=function(){ talkOn=!talkOn; this.setAttribute('aria-pressed',String(talkOn)); this.textContent=talkOn?'道中トーク ON':'道中トーク OFF'; };

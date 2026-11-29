@@ -150,6 +150,7 @@ var LINES={
   next:function(n){return '次の任務地は、'+n+'だ。';},
   skipTo:function(n){return 'この任務はとばす。次は、'+n+'だ。';},
   bgm:function(b){return '';},
+  lateAsk:'時間が押している。次の任務地は、とばしてもいい。行くか、とばすか、同乗者が画面で選べ。',
   lastMission:'本日の最後の任務だ。', done:'任務完了。よくやった。', autoDone:'任務完了とみなす。', mission:'任務。',
   dayEnd:'本日の作戦は終了だ。よくやった。明日も同じアプリで「任務開始」を押せ。',
   allEnd:'全作戦、終了。よくやった。',
