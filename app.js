@@ -431,10 +431,12 @@ function storyItems(kind,i){
   return out;
 }
 function renderProgress(){
-  var ms=D().m, n=0;
-  $('prog').innerHTML=ms.map(function(x,i){var c=ST.done[key(i)]?'done':(i===idx?'cur':'');if(ST.done[key(i)])n++;return '<span class="'+c+'"></span>';}).join('');
-  $('progLbl').textContent='任務 '+n+' / '+ms.length;
-  $('list').innerHTML=ms.map(function(x,i){var c=ST.done[key(i)]?'done':(i===idx?'cur':'');return '<li class="'+c+'"><span class="d"></span><span>'+escapeHtml(x.n)+'</span></li>';}).join('');
+  // 名前を出すのは、行った所といま案内中の所だけ。まだの所は、数も分からないようにする
+  var seen=D().m.map(function(x,i){ return {m:x,i:i,done:!!ST.done[key(i)]&&!(ST.skipped||{})[key(i)]}; }).filter(function(x){ return x.i===idx || reached(day,x.i); });
+  function cls(x){ return x.done?'done':(x.i===idx?'cur':''); }
+  $('prog').innerHTML=seen.map(function(x){ return '<span class="'+cls(x)+'"></span>'; }).join('');
+  $('progLbl').textContent='完了した任務 '+seen.filter(function(x){ return x.done; }).length;
+  $('list').innerHTML=seen.map(function(x){ return '<li class="'+cls(x)+'"><span class="d"></span><span>'+escapeHtml(x.m.n)+'</span></li>'; }).join('');
   $('dayLbl').textContent=D().label; $('chapLbl').textContent=D().chap; $('dayLbl').style.color=D().col;
   renderGourmet();
 }
@@ -847,9 +849,10 @@ $('endClose').onclick=function(){ clearInterval(endTimer); $('ending').hidden=tr
 
 /* ===================== GOURMET ===================== */
 function renderGourmet(){
-  var g=R(day).gourmet||[];
+  // to: その任務地へ向かい始めたら出す（先の店の名前を、まとめて見せない）
+  var g=(R(day).gourmet||[]).map(function(x,i){ return {x:x,k:day+'-'+i}; }).filter(function(o){ return (o.x.to||0)<=idx || ST.gourmet[o.k]; });
   $('gourmetCard').hidden=!g.length;
-  $('gourmetList').innerHTML=g.map(function(x,i){ var k=day+'-'+i; return '<li><label><input type="checkbox" data-k="'+k+'"'+(ST.gourmet[k]?' checked':'')+'><span><b>'+escapeHtml(x.n)+'</b>'+(x.where?'<small>'+escapeHtml(x.where)+'</small>':'')+'</span></label></li>'; }).join('');
+  $('gourmetList').innerHTML=g.map(function(o){ var x=o.x, k=o.k; return '<li><label><input type="checkbox" data-k="'+k+'"'+(ST.gourmet[k]?' checked':'')+'><span><b>'+escapeHtml(x.n)+'</b>'+(x.where?'<small>'+escapeHtml(x.where)+'</small>':'')+'</span></label></li>'; }).join('');
 }
 $('gourmetList').onchange=function(e){
   var k=e.target.dataset.k; if(!k) return;
