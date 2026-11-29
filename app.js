@@ -672,7 +672,7 @@ $('importIn').onchange=function(){
 };
 function photoMission(x,f){
   var best=null;
-  if(x.ll) DAYS.forEach(function(d,di){ d.m.forEach(function(m,i){ var h=hav(x.ll,m.ll); if(h<Math.max(1500,m.r*3)&&(!best||h<best.h)) best={h:h,day:di,i:i,name:m.n}; }); });
+  if(x.ll) DAYS.forEach(function(d,di){ d.m.forEach(function(m,i){ if(!reached(di,i)) return; var h=hav(x.ll,m.ll); if(h<Math.max(1500,m.r*3)&&(!best||h<best.h)) best={h:h,day:di,i:i,name:m.n}; }); });
   var t=x.time||0;
   if(!best && t && ST.at){ var ks=Object.keys(ST.at).filter(function(k){ return ST.at[k]<=t; }).sort(function(a,b){ return ST.at[b]-ST.at[a]; });
     if(ks.length){ var p=ks[0].split('-'), di=+p[0], i=+p[1]; best={day:di,i:i,name:DAYS[di].m[i].n}; } }
@@ -708,24 +708,36 @@ function readTiff(v,t,out){
 }
 $('photoIn').onchange=function(){ var f=this.files&&this.files[0]; this.value=''; if(!f) return; (demoMode?Promise.resolve():addPhoto(f)).then(function(){ reply(PHOTO_REPLY,window.PHOTO_REPLY_ENEMY,'photo'); }); };
 
+// 報告書に出すのは、行った所だけ（着いた・完了した・写真がある）。まだの所ととばした所は、名前も出さない
+function reached(d,i){ var k=d+'-'+i; return !!((ST.at||{})[k] || (ST.done[k] && !(ST.skipped||{})[k])); }
+// 記録のある日と任務地。報告書の画面・画像・印刷は、どれもここから作る
+function reportDays(ps){
+  return DAYS.map(function(d,di){
+    var items=d.m.map(function(m,i){
+      var k=di+'-'+i;
+      return {m:m, mine:ps.filter(function(p){ return p.day===di&&p.i===i; }), here:reached(di,i), sk:!!(ST.skipped||{})[k], done:!!ST.done[k]};
+    }).filter(function(x){ return x.here || x.mine.length; });
+    return {d:d, items:items};
+  }).filter(function(x){ return x.items.length; });
+}
 var reportUrls=[];
 function freeUrls(a){ a.forEach(function(u){ URL.revokeObjectURL(u); }); a.length=0; }
 function photoUrl(a,b){ var u=URL.createObjectURL(b); a.push(u); return u; }
 function openReport(){
   allPhotos().then(function(ps){
     freeUrls(reportUrls);
-    var html=DAYS.map(function(d,di){
-      var items=d.m.map(function(m,i){
-        var mine=ps.filter(function(p){return p.day===di&&p.i===i;});
-        var done=ST.done[di+'-'+i], sk=(ST.skipped||{})[di+'-'+i];
-        return '<li class="'+(done&&!sk?'done':'')+'"><span class="mk">'+(sk?'とばし':done?'完了':'—')+'</span><span class="nm">'+escapeHtml(m.n)+'</span>'+
-          (mine.length?'<span class="ph">'+mine.map(function(p){return '<img alt="" src="'+photoUrl(reportUrls,p.blob)+'">';}).join('')+'</span>':'')+'</li>';
+    var html=reportDays(ps).map(function(r){
+      var items=r.items.map(function(x){
+        return '<li class="'+(x.done&&!x.sk?'done':'')+'"><span class="mk">'+(x.sk?'とばし':x.done?'完了':'—')+'</span><span class="nm">'+escapeHtml(x.m.n)+'</span>'+
+          (x.mine.length?'<span class="ph">'+x.mine.map(function(p){return '<img alt="" src="'+photoUrl(reportUrls,p.blob)+'">';}).join('')+'</span>':'')+'</li>';
       }).join('');
-      return '<section><h3>'+escapeHtml(d.label)+'　'+escapeHtml(d.chap)+'</h3><ul>'+items+'</ul></section>';
+      return '<section><h3>'+escapeHtml(r.d.label)+'　'+escapeHtml(r.d.chap)+'</h3><ul>'+items+'</ul></section>';
     }).join('');
     var un=ps.filter(function(p){ return p.day<0; });
     if(un.length) html+='<section><h3>未分類（撮った場所と時刻が分からなかった写真）</h3><ul><li><span class="mk"></span><span class="ph">'+un.map(function(p){return '<img alt="" src="'+photoUrl(reportUrls,p.blob)+'">';}).join('')+'</span></li></ul></section>';
-    $('reportBody').innerHTML=html; $('report').hidden=false; prepareReport(); preparePhotos(ps);
+    var none=!html;
+    $('reportSave').hidden=$('reportPrint').hidden=none;
+    $('reportBody').innerHTML=html||'<p class="small">まだ記録はありません。</p>'; $('report').hidden=false; if(!none) prepareReport(); preparePhotos(ps);
   });
 }
 // このアプリで撮った写真を、iPhone の写真に残す（取りこんだ写真は、もともと写真にあるので除く）。
@@ -748,11 +760,11 @@ $('photoSave').onclick=function(){
   if(navigator.canShare&&navigator.canShare({files:batch})) navigator.share({files:batch}).then(next,function(e){ if(e&&e.name!=='AbortError') b.textContent='もう一度押してください'; });
   else { batch.forEach(function(f){ var a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; a.click(); }); next(); }
 };
-// one tall image per trip: title, then every mission with its first photo
+// one tall image per trip: title, then every visited mission with its first photo
 function reportImage(){
   return allPhotos().then(function(ps){
     var W=1080, rows=[];
-    DAYS.forEach(function(d,di){ rows.push({h:d}); d.m.forEach(function(m,i){ var p=ps.filter(function(x){return x.day===di&&x.i===i;})[0]; if(ST.done[di+'-'+i]||p) rows.push({m:m,p:p,done:ST.done[di+'-'+i]}); }); });
+    reportDays(ps).forEach(function(r){ rows.push({h:r.d}); r.items.forEach(function(x){ rows.push({m:x.m,p:x.mine[0],done:x.done&&!x.sk}); }); });
     return Promise.all(rows.map(function(r){ return r.p?new Promise(function(ok){ var im=new Image(); var u=URL.createObjectURL(r.p.blob); im.onload=function(){r.img=im;ok();setTimeout(function(){URL.revokeObjectURL(u);},5000);}; im.onerror=ok; im.src=u; }):null; })).then(function(){
       var H=260+rows.reduce(function(a,r){return a+(r.h?110:(r.img?560:90));},0)+120, c=document.createElement('canvas'); c.width=W; c.height=H;
       var g=c.getContext('2d'); g.fillStyle='#0E1520'; g.fillRect(0,0,W,H);
@@ -785,11 +797,10 @@ $('reportPrint').onclick=function(){
   allPhotos().then(function(ps){
     var urls=[], km=0; Object.keys(ST.km).forEach(function(d){ km+=ST.km[d]||0; });
     $('printArea').innerHTML='<h1>作戦報告書　作戦名：神話の国</h1><div class="meta">別班 島根作戦　走行 約'+Math.round(km/1000)+'km　写真 '+ps.length+'枚</div>'+
-      DAYS.map(function(d,di){
-        return '<h2>'+escapeHtml(d.label)+'　'+escapeHtml(d.chap)+'</h2>'+d.m.map(function(m,i){
-          var mine=ps.filter(function(p){ return p.day===di&&p.i===i; }), k=di+'-'+i, sk=(ST.skipped||{})[k];
-          return '<div class="m"><b>'+escapeHtml(m.n)+'</b><span>'+(sk?'とばし':ST.done[k]?'任務完了':'未実施')+'</span>'+
-            (mine.length?'<div class="ph">'+mine.map(function(p){ return '<img alt="" src="'+photoUrl(urls,p.blob)+'">'; }).join('')+'</div>':'')+'</div>';
+      reportDays(ps).map(function(r){
+        return '<h2>'+escapeHtml(r.d.label)+'　'+escapeHtml(r.d.chap)+'</h2>'+r.items.map(function(x){
+          return '<div class="m"><b>'+escapeHtml(x.m.n)+'</b><span>'+(x.sk?'とばし':x.done?'任務完了':'')+'</span>'+
+            (x.mine.length?'<div class="ph">'+x.mine.map(function(p){ return '<img alt="" src="'+photoUrl(urls,p.blob)+'">'; }).join('')+'</div>':'')+'</div>';
         }).join('');
       }).join('')+(function(){ var un=ps.filter(function(p){ return p.day<0; }); return un.length?'<h2>未分類</h2><div class="m"><div class="ph">'+un.map(function(p){ return '<img alt="" src="'+photoUrl(urls,p.blob)+'">'; }).join('')+'</div></div>':''; })();
     // print once the photos are drawn
