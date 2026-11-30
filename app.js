@@ -376,6 +376,7 @@ function complete(auto){
   if(phase!=='onsite') return; // once per mission (a double tap or a second GPS fix does nothing)
   phase='leaving'; leftSince=null; ST.onsite=null;
   $('doneBtn').hidden=true; $('photoBtn').hidden=true; $('missionBtn').hidden=true;
+  if(!M().final) ST.undo={day:day,i:idx,carWait:ST.carWait||null}; // 「1つ前にもどす」用（その日の最後はもどさない）
   ST.done[key(idx)]=1; save();
   var st=$('stamp'); st.hidden=false; setTimeout(function(){st.hidden=true;},1500);
   if(window.BossGL){ BossGL.act('bow'); setTimeout(function(){ BossGL.act('wag'); },1900); }
@@ -1157,6 +1158,7 @@ $('skip').onclick=function(){
   var w=ST.carWait, held=w && w.day===day && w.i===idx-1;
   var n=idx+1, beats=(held?[]:departItems(idx-1)).concat(legRest(true), storyItems('approach',idx), storyItems('arrive',idx), storyItems('after',idx), storyItems('skipped',idx), departItems(idx));
   skipMode=false;
+  ST.undo={day:day,i:idx,carWait:ST.carWait||null}; // 「1つ前にもどす」用
   ST.done[key(idx)]=1; ST.skipped=ST.skipped||{}; ST.skipped[key(idx)]=1; save();
   if(held){ afterCar=(afterCar||[]).concat(beats); beats=[]; }
   play(lines(LINES.skipTo(D().m[n].n)).concat(beats,[{music:'drive'}]),{queue:true}); setTarget(n,false);
@@ -1171,7 +1173,22 @@ $('doneBtn').onclick=function(){
   }
   complete(false);
 };
-$('menuBtn').onclick=function(){ this.classList.remove('flash'); renderSpotify(); $('navAlt').hidden=!(running && (NAV[day+'-'+idx]||{}).alt); $('menu').hidden=false; };
+/* ===================== 1つ前にもどす ===================== */
+// 間違えて「とばす」「任務完了」を押したとき、直前の1つだけ取り消して、その所へ向かう状態にもどす。
+// 流れた話の印（heard）は消さない（同じ話が二重に流れない）。着けば、着いたときの話から流れる
+function undoReady(){ var u=ST.undo; return !!(running && u && u.day===day && idx===u.i+1 && phase==='drive' && D().m[u.i]); }
+function renderUndo(){ var b=$('undoBtn'); b.hidden=!undoReady(); delete b.dataset.sure; if(!b.hidden) b.textContent='1つ前にもどす（「'+D().m[ST.undo.i].n+'」へ）'; }
+$('undoBtn').onclick=function(){
+  if(!undoReady()){ renderUndo(); return; }
+  var u=ST.undo, n=D().m[u.i].n;
+  if(!this.dataset.sure){ this.dataset.sure='1'; this.textContent='もう一度押すと、「'+n+'」へ向かうところにもどります'; return; }
+  var k=key(u.i), nk=key(u.i+1);
+  delete ST.done[k]; if(ST.skipped) delete ST.skipped[k]; ST.carWait=u.carWait; ST.undo=null;
+  if(ST.legAt) delete ST.legAt[nk]; delete ST.talk['leg'+nk]; leg=null; $('late').hidden=true;
+  save(); setTarget(u.i,false); $('menu').hidden=true;
+  play(quiet([{sfx:'radio'}].concat(lines(LINES.undo))),{queue:true}); // 司令がいないあいだは黙る
+};
+$('menuBtn').onclick=function(){ this.classList.remove('flash'); renderSpotify(); $('navAlt').hidden=!(running && (NAV[day+'-'+idx]||{}).alt); renderUndo(); $('menu').hidden=false; };
 $('missionBtn').onclick=function(){ $('menuBtn').onclick.call($('menuBtn')); };
 $('menuClose').onclick=function(){ $('menu').hidden=true; };
 $('menu').onclick=function(e){ if(e.target===this) this.hidden=true; };
@@ -1184,10 +1201,15 @@ $('resetDay').onclick=function(){
   var mine=new RegExp('^[a-zA-Z]+'+day+'(-|$)');
   Object.keys(ST.done).forEach(function(k){ if(k.indexOf(day+'-')===0) delete ST.done[k]; });
   Object.keys(ST.heard).forEach(function(k){ if(mine.test(k)) delete ST.heard[k]; });
-  delete ST.talk['f'+day]; delete ST.talk['long'+day]; Object.keys(ST.talk).forEach(function(k){ if(k.indexOf('leg'+day+'-')===0) delete ST.talk[k]; }); if(ST.skipped) Object.keys(ST.skipped).forEach(function(k){ if(k.indexOf(day+'-')===0) delete ST.skipped[k]; }); leg=null; ST.km[day]=0; if(ST.mute===day) ST.mute=null; ST.onsite=null;
+  delete ST.talk['f'+day]; delete ST.talk['long'+day]; Object.keys(ST.talk).forEach(function(k){ if(k.indexOf('leg'+day+'-')===0) delete ST.talk[k]; }); if(ST.skipped) Object.keys(ST.skipped).forEach(function(k){ if(k.indexOf(day+'-')===0) delete ST.skipped[k]; }); leg=null; ST.km[day]=0; if(ST.mute===day) ST.mute=null; ST.onsite=null; ST.undo=null;
   [ST.legAt,ST.at].forEach(function(o){ if(o) Object.keys(o).forEach(function(k){ if(k.indexOf(day+'-')===0) delete o[k]; }); });
   Object.keys(ST.talk).forEach(function(k){ if(new RegExp('^film-(leg|site)-'+day+'-|^film-day-'+day+'$').test(k)) delete ST.talk[k]; });
   stopVoice(); save(); setTarget(0,true); delete this.dataset.sure; this.textContent='今日の進みぐあいをリセット';
 };
 
+// 設定に版を出す（当番が公開したあと、届いたかを確かめる用）
+function showVer(){ if(!('caches' in window)){ $('verInfo').textContent='アプリの版：不明'; return; }
+  caches.keys().then(function(ks){ var v=ks.map(function(k){ var m=/^mythops-v(\d+)$/.exec(k); return m?+m[1]:0; }).sort(function(a,b){return b-a;})[0];
+    $('verInfo').textContent='アプリの版：'+(v?'v'+v:'まだ保存されていません'); }).catch(function(){}); }
+showVer(); if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange',function(){ setTimeout(showVer,1500); });
 if('serviceWorker' in navigator){ window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }

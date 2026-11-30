@@ -361,11 +361,13 @@ details summary{cursor:pointer;font-weight:900;color:var(--sub);min-height:40px;
         <div style="display:flex;flex-direction:column;gap:8px;padding-top:6px">
           <button id="talkTgl" aria-pressed="true">道中トーク ON</button>
           <button id="changeDay">日にち・モードを変える</button>
+          <button id="undoBtn" hidden>1つ前にもどす</button>
           <button id="resetDay">今日の進みぐあいをリセット</button>
           <div class="chips"><span class="chip" id="cGps">GPS 待機</span><span class="chip" id="cWake">画面ON</span><span class="chip" id="cMode" hidden>デモ</span></div>
           <p class="small" id="geoInfo">位置情報：-</p>
           <p class="small" id="offline">オフライン用の声：確認中</p>
           <p class="small">音声：VOICEVOX:波音リツ／VOICEVOX:後鬼</p>
+          <p class="small" id="verInfo">アプリの版：確認中</p>
         </div>
       </details>
     </div>
