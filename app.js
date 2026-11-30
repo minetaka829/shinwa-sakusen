@@ -604,8 +604,8 @@ function legTick(dKm){
   if(!x.filler) return play(pre.concat(once(legKey(k),quiet([{sfx:x.who==='enemy'?'enemy':'radio'}].concat(part(x,x.who))))),{queue:true});
   var f=ST.talk['f'+day]||(ST.talk['f'+day]={myth:0,triv:0,used:[]}), myth=MYTH[day]||[], triv=R(day).trivia||D().talk||[], items=[];
   f.used=f.used||[];
-  // a trivia line tied to a place (to) is said only on the way to it, never miles past it
-  var ti=-1; triv.forEach(function(x,j){ if(ti<0 && f.used.indexOf(j)<0 && (typeof x==='string'||x.to==null||x.to>=idx)) ti=j; });
+  // 場所に結びついた豆知識（to）は、その場所へ向かい始めてから。先の行き先の名前を、先に言わない
+  var ti=-1; triv.forEach(function(x,j){ if(ti<0 && f.used.indexOf(j)<0 && (typeof x==='string'||x.to==null||x.to<=idx)) ti=j; });
   if(f.myth<myth.length && (f.myth<=f.used.length || ti<0)) items=[{sfx:'radio'}].concat(part(myth[f.myth++]));
   else if(ti>=0){ f.used.push(ti); items=[{sfx:'radio'}].concat(lines(triv[ti].t||triv[ti])); }
   save();
@@ -1087,6 +1087,8 @@ function unlockAudio(){
 }
 $('mReal').onclick=function(){mode='real';$('mReal').setAttribute('aria-pressed','true');$('mDemo').setAttribute('aria-pressed','false');$('modeNote').textContent='位置情報で自動的に進みます。旅行の当日に使ってください（家で試すときは「デモ走行」で）。';};
 $('mDemo').onclick=function(){mode='demo';$('mDemo').setAttribute('aria-pressed','true');$('mReal').setAttribute('aria-pressed','false');$('modeNote').textContent='家で試す用です。車が高速で自動走行し、各地点で止まって案内します。';};
+// デモ走行は、物語が全部流れてしまうので、作り手の確認用（?demo のときだけ出す）
+if(/[?&]demo\b/.test(location.search)) $('mDemo').hidden=false;
 (function initStart(){
   // the dates are not fixed: start on the first day that is not finished yet.
   // A day begun on an earlier date counts as over (the last button at the inn may have been forgotten)
@@ -1106,6 +1108,8 @@ $('briefBtn').onclick=function(){
   say(BRIEF,{sfx:'radio'});
 };
 $('go').onclick=function(){
+  // 旅の前にうっかり押すと、最初の行き先と物語が出てしまう。旅の前は2度押しにする
+  if(mode!=='demo' && ymdNow()<TRIP_START && !this.dataset.sure){ this.dataset.sure='1'; $('startNote').textContent='「任務開始」は、12月6日の出発の朝に押してください。今押すと、物語が始まります。それでも始めるときは、もう一度押してください。'; return; }
   demo=(mode==='demo');
   if(demoMode&&!demo){ demoMode=false; ST=dropPreTrip(fresh(load()),ymdNow()); }
   day=+$('daysel').value; ST.day=day; if(!demo){ ST.started=ST.started||{}; ST.started[day]=ymdNow(); } save();

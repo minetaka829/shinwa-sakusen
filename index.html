@@ -46,6 +46,7 @@ h1{margin:0;font-family:var(--disp);font-weight:400;line-height:1.15}
 .field label{font-size:13px;font-weight:900;color:var(--sub)}
 .field input,.field select{font-family:var(--body);font-size:17px;font-weight:700;min-height:52px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel2);color:var(--fg);padding:0 14px;-webkit-user-select:text;user-select:text}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg:not(:has(button[hidden]~button:not([hidden]),button:not([hidden])~button:not([hidden]))){grid-template-columns:1fr}
 .seg button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 
 /* start-screen boss */
@@ -270,7 +271,7 @@ details summary{cursor:pointer;font-weight:900;color:var(--sub);min-height:40px;
     <div class="field"><label for="daysel">今日の作戦</label>
       <select id="daysel"><option value="0">1日目　第1章 オロチと鉄の国</option><option value="1">2日目　第2章 あの世の入口</option><option value="2">3日目　第3章 国ゆずりと黄泉の穴</option></select></div>
     <div class="field"><span style="font-size:13px;font-weight:900;color:var(--sub)">モード</span>
-      <div class="seg" role="group" aria-label="モード"><button type="button" id="mReal" aria-pressed="true">本番（GPS）</button><button type="button" id="mDemo" aria-pressed="false">デモ走行</button></div>
+      <div class="seg" role="group" aria-label="モード"><button type="button" id="mReal" aria-pressed="true">本番（GPS）</button><button type="button" id="mDemo" aria-pressed="false" hidden>デモ走行</button></div>
       <span class="small" id="modeNote">位置情報で自動的に進みます。スマホをホルダーに付けて使ってください。</span>
     </div>
   </div>

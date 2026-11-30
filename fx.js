@@ -261,7 +261,7 @@ function testVoice(id,label){
 // 作戦映像を1本、数秒だけ流してみる
 function testFilm(){
   var L='作戦映像が再生できるか', v=$('filmV');
-  showFilm('test','leg-0-0','再生の確認',[['確認','数秒で閉じます']]);
+  showFilm('test','prologue','再生の確認',[['確認','数秒で閉じます']]); // プロローグで見た映像を使う（先の行き先が映らない）
   var t0=Date.now(), w=setInterval(function(){
     if(v.currentTime>1){ clearInterval(w); closeFilm(); setRow('tfilm',L,'ok','再生できました','もう一度'); }
     else if(Date.now()-t0>12000){ clearInterval(w); closeFilm(); setRow('tfilm',L,'ng',v.controls?'自動で再生されませんでした（低電力モードだと止まります。映像の再生ボタンで見られます）':'再生できませんでした','もう一度'); }

@@ -44,7 +44,7 @@ function bossMouth(){
   return e&&k<e.length?(+e[k])/9:0;
 }
 BossGL.init(document.getElementById('cv'),document.getElementById('fx'));
-var LINES=['こちらヤマタ司令。','任務完了。','よくやった。','エージェント諸君、あらためて名乗ろう。','次の任務地は、絲原記念館だ。'];
+var LINES=['こちらヤマタ司令。','任務完了。','よくやった。','写真を受け取った。','いい一枚だ。','安全第一だ。'];
 document.getElementById('talk').onclick=function(){
   var have=LINES.filter(function(t){ return idx[t]; }), t=have[Math.floor(Math.random()*have.length)];
   if(!t) return; file=idx[t]; document.getElementById('say').textContent=t;
