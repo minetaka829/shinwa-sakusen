@@ -107,7 +107,7 @@ setInterval(function(){
 setInterval(function(){
   if(!running || !stopped() || !$('film').hidden || !$('art').hidden || !$('lock').hidden) return;
   var now=Date.now(), k=key(idx);
-  if(phase==='drive' && now-((ST.legAt||{})[k]||0)<15*60000) legFilm(day,idx);
+  if(phase==='drive' && now-((ST.legAt||{})[k]||0)<15*60000){ if(!speaking) legFilm(day,idx); } // 前の任務地の話が終わってから
   else if(phase==='onsite' && now-((ST.at||{})[k]||0)<20*60000) siteFilm(day,idx);
   else if(phase==='end' && (isHeard('recap'+day)||pending['recap'+day])) dayReel(day);
 },2000);

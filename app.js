@@ -943,8 +943,10 @@ var homeDone=false; try{ homeDone=localStorage.getItem(SP_KEY+'-home')===ymdNow(
 var homeAt=0; // 帰り道の曲の何曲目まで進んだか（場面の曲で途切れたら、その曲から続ける）
 function setHomeDone(){ homeDone=true; try{ localStorage.setItem(SP_KEY+'-home',ymdNow()); }catch(e){} }
 function cue(name,force){ try{ cueGo(name,force); }catch(e){} } // 曲の不具合で物語を止めない
+var spAfter=null; // 話している間に来た曲の指示は、話し終えてから流す
 function cueGo(name,force){
   if(!spReady()) return;
+  if(speaking){ spAfter=[name,force]; wasPlaying=true; return; }
   if(phase==='onsite' && (name==='drive'||name==='enemy'||name==='approach')) return; // 車の外
   var home=!!(name==='drive' && day===2 && M().final && MUSIC.home.length && !homeDone);
   if(!force){
@@ -1040,27 +1042,31 @@ function spRetry(){
 }
 window.addEventListener('online',function(){ setTimeout(spRetry,3000); });
 document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') setTimeout(spRetry,1500); });
-// 声が鳴ると iOS が Spotify を止めることがある: 話し始めに流れていたなら、話のあとで流し直す
-// 話し始めに聞きに行くと、返事が来る前に声が鳴って Spotify が止まり「止まっている」と読んでしまう。
-// そこで話していない間に20秒ごとに見ておき、直前（1分以内）に流れていたなら、それも「流れていた」に数える。
+// 司令が話す間は Spotify を止め、話し終えたら流し直す（声を聞き取りやすくする）。
+// 止めるのは、話し始めに流れていたときだけ。自分で止めていた曲は、話のあとも流さない。
+// 話し始めに聞きに行くと返事が遅れるので、話していない間に20秒ごとに見ておき、直前（1分以内）に流れていたら、すぐ止める。
 var wasPlaying=false, spSeen={v:false,t:0};
 setInterval(function(){
-  if(!spReady()||!musicOn||phase!=='drive'||speaking) return;
+  if(!spReady()||speaking) return;
   spApi('/me/player').then(spJson).then(function(j){ if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now()}; }).catch(function(){});
 },20000);
+function spHold(){ if(speaking) spApi('/me/player/pause',{method:'PUT'}).catch(function(){}); }
 function musicNote(){
   wasPlaying=false;
-  if(!spReady()||!musicOn||phase!=='drive') return;
-  wasPlaying=spSeen.v && Date.now()-spSeen.t<60000;
-  spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing) wasPlaying=true; }).catch(function(){});
+  if(!spReady()) return;
+  if(spSeen.v && Date.now()-spSeen.t<60000){ wasPlaying=true; setTimeout(spHold,0); } // 話し始め（speaking=true）のあとで
+  else spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing&&!wasPlaying){ wasPlaying=true; spHold(); } }).catch(function(){});
 }
 function musicCheck(){
-  if(!spReady()||!musicOn||!wasPlaying||phase!=='drive') return;
-  // Spotify 側の「止まった」の知らせが遅れることがあるので、少しあとにもう一度見る
-  [1500,6000].forEach(function(ms){ setTimeout(function(){
+  if(!spReady()||(!wasPlaying&&!spAfter)) return;
+  // 続けて次の話が始まることがあるので、少し待ってから。Spotify 側の知らせが遅れることもあるので、もう一度見る
+  [1200,6000].forEach(function(ms){ setTimeout(function(){
     if(speaking) return;
+    if(spAfter){ var c=spAfter; spAfter=null; cue(c[0],c[1]); return; }
     spApi('/me/player').then(spJson).then(function(j){
-      if(j && !j.is_playing && !speaking) spApi('/me/player/play',{method:'PUT'}).catch(function(){});
+      if(speaking) return;
+      if(j && !j.is_playing) spApi('/me/player/play',{method:'PUT'}).catch(function(){});
+      if(j && j.is_playing) spSeen={v:true,t:Date.now()};
     }).catch(function(){});
   },ms); });
 }
