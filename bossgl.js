@@ -177,7 +177,7 @@ var BossGL=(function(){
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   }
   function size(){
-    var r=cv.parentNode.getBoundingClientRect(), s=Math.max(10,Math.floor(Math.min(r.width,r.height))), dpr=Math.min(2,window.devicePixelRatio||1);
+    var w=cv.parentNode, s=Math.max(10,Math.floor(Math.min(w.offsetWidth,w.offsetHeight))) /* 動きの拡大（transform）を含まない大きさで測る */, dpr=Math.min(2,window.devicePixelRatio||1);
     if(cv.width!==Math.round(s*dpr)){ cv.width=fx.width=Math.round(s*dpr); cv.height=fx.height=Math.round(s*dpr); cv.style.width=fx.style.width=s+'px'; cv.style.height=fx.style.height=s+'px'; }
   }
   function frame(now){
