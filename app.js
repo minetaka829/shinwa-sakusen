@@ -1017,20 +1017,28 @@ function spRetry(){
 window.addEventListener('online',function(){ setTimeout(spRetry,3000); });
 document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') setTimeout(spRetry,1500); });
 // 声が鳴ると iOS が Spotify を止めることがある: 話し始めに流れていたなら、話のあとで流し直す
-var wasPlaying=false;
+// 話し始めに聞きに行くと、返事が来る前に声が鳴って Spotify が止まり「止まっている」と読んでしまう。
+// そこで話していない間に20秒ごとに見ておき、直前（1分以内）に流れていたなら、それも「流れていた」に数える。
+var wasPlaying=false, spSeen={v:false,t:0};
+setInterval(function(){
+  if(!spReady()||!musicOn||phase!=='drive'||speaking) return;
+  spApi('/me/player').then(spJson).then(function(j){ if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now()}; }).catch(function(){});
+},20000);
 function musicNote(){
   wasPlaying=false;
   if(!spReady()||!musicOn||phase!=='drive') return;
-  spApi('/me/player').then(spJson).then(function(j){ wasPlaying=!!(j&&j.is_playing); }).catch(function(){});
+  wasPlaying=spSeen.v && Date.now()-spSeen.t<60000;
+  spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing) wasPlaying=true; }).catch(function(){});
 }
 function musicCheck(){
   if(!spReady()||!musicOn||!wasPlaying||phase!=='drive') return;
-  setTimeout(function(){
+  // Spotify 側の「止まった」の知らせが遅れることがあるので、少しあとにもう一度見る
+  [1500,6000].forEach(function(ms){ setTimeout(function(){
     if(speaking) return;
     spApi('/me/player').then(spJson).then(function(j){
       if(j && !j.is_playing && !speaking) spApi('/me/player/play',{method:'PUT'}).catch(function(){});
     }).catch(function(){});
-  },1500);
+  },ms); });
 }
 // スマホの Spotify を再生先にする（再生先になっていない端末への指示は失敗する）。
 // スマホ（か車の Spotify）だけ。家でつけっぱなしのパソコンでは流さない。
