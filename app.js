@@ -299,10 +299,34 @@ function setTarget(i,announce){
 }
 function fmtDist(m){return m>=1000?{v:(m/1000).toFixed(m>=10000?0:1),u:'km'}:{v:String(Math.round(m/10)*10),u:'m'};}
 function updateDist(){
-  if(!pos){$('tDist').innerHTML='--<small>km</small>';return;}
+  if(!pos){$('tDist').innerHTML='--<small>km</small>';renderEta();return;}
   var d=hav(pos,M().ll), f=fmtDist(d);
   $('tDist').innerHTML=f.v+'<small>'+f.u+'</small>';
+  renderEta();
 }
+// 予定の時刻（その日の出発 → NAV の所要 → PLAN.stay の滞在を順に足す）と、押し・巻き。
+// 走っている間は「着く見込み」、任務地にいる間は「出る予定」を、いまの目標の分だけ出す
+var PLAN_START=[[8,30],[8,30],[7,45]], PLAN_EXTRA={'0-0':15}; // 1日目は途中で休憩15分
+function planAt(d,i){
+  var s=PLAN_START[d]||[8,30], t=new Date(); t.setHours(s[0],s[1],0,0); t=t.getTime();
+  for(var j=0;j<=i;j++){ var k=d+'-'+j; t+=(((NAV[k]||{}).min||0)+(PLAN_EXTRA[k]||0))*60000; if(j<i) t+=(PLAN.stay[k]||0)*60000; }
+  return {arr:t, dep:t+(PLAN.stay[d+'-'+i]||0)*60000};
+}
+function gapTxt(ms){ var m=Math.round(ms/60000); return Math.abs(m)<3?'予定どおり':m>0?m+'分押し':(-m)+'分巻き'; }
+function renderEta(){
+  var e=$('tEta'); if(!e) return;
+  if(typeof running==='undefined' || !running){ e.textContent=''; return; }
+  var p=planAt(day,idx), now=Date.now(), last=idx===D().m.length-1;
+  if(phase==='onsite'){
+    if(last || !PLAN.stay[key(idx)]){ e.textContent=''; return; }
+    var left=Math.round((p.dep-now)/60000);
+    e.textContent=hm(p.dep)+'発の予定・'+(left>=0?'あと'+left+'分':(-left)+'分押し');
+  } else {
+    var L=NAV[key(idx)]||{}, eta=now+(L.min||0)*60000*legLeft();
+    e.textContent=hm(eta)+'着・'+gapTxt(eta-p.arr);
+  }
+}
+setInterval(renderEta,15000);
 function tick(){
   if(!pos) return;
   var m=M(), d=hav(pos,m.ll), now=Date.now();
@@ -359,7 +383,7 @@ function hasSlack(){
 }
 function arrive(){
   if(phase!=='drive') return;
-  phase='onsite'; slowSince=null; driveSince=null; ST.onsite={day:day,idx:idx}; ST.at=ST.at||{}; if(!(Date.now()-(ST.at[key(idx)]||0)<12*3600000)) ST.at[key(idx)]=Date.now(); save();
+  phase='onsite'; slowSince=null; driveSince=null; ST.onsite={day:day,idx:idx}; ST.at=ST.at||{}; if(!(Date.now()-(ST.at[key(idx)]||0)<12*3600000)) ST.at[key(idx)]=Date.now(); save(); renderEta();
   var m=M(), pose=(POSE[day]||[])[idx];
   $('onsite').hidden=false; $('doneBtn').hidden=false; $('photoBtn').hidden=false; $('missionBtn').hidden=false;
   $('oName').textContent=m.n;
