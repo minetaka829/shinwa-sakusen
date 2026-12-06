@@ -96,8 +96,11 @@ var NAV={
 };
 // iPhone では Google マップのアプリを直接開く（ホーム画面のアプリから普通のリンクを開くと、ウェブ版の地図になることがある）。
 // アプリが入っていなければ、ウェブの URL を開く
+// ナビの行き先は、駐車場が分かっている所は駐車場（SITE_WALK の park、なければ NAV_PARK）、ほかは任務地
+var NAV_PARK={};
+function navDest(m){ return (window.SITE_WALK&&SITE_WALK[m.n]&&SITE_WALK[m.n].park)||NAV_PARK[m.n]||m.ll; }
 function navApp(d,i,alt){
-  var m=DAYS[d].m[i], n=navLeg(d,i,alt), pts=(n.via||[]).concat([m.ll]);
+  var m=DAYS[d].m[i], n=navLeg(d,i,alt), pts=(n.via||[]).concat([navDest(m)]);
   return 'comgooglemaps://?daddr='+pts.map(function(p){ return p.join(','); }).join('+to:')+'&directionsmode=driving';
 }
 // alt: 雪の日の代わりの道（NAV の alt）。無ければふだんの道
@@ -112,7 +115,7 @@ function openNav(d,i,alt){
 // 出発地は今いる場所（Google マップが決める）。経由地を入れて、想定の道を外れないようにする
 function navUrl(d,i,alt){
   var m=DAYS[d].m[i], n=navLeg(d,i,alt);
-  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+m.ll.join(',')+
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+navDest(m).join(',')+
     (n.via&&n.via.length?'&waypoints='+n.via.map(function(p){ return p.join(','); }).join('%7C'):'');
 }
 
