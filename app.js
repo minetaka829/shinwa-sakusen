@@ -1045,28 +1045,35 @@ document.addEventListener('visibilitychange',function(){ if(document.visibilityS
 // 司令が話す間は Spotify を止め、話し終えたら流し直す（声を聞き取りやすくする）。
 // 止めるのは、話し始めに流れていたときだけ。自分で止めていた曲は、話のあとも流さない。
 // 話し始めに聞きに行くと返事が遅れるので、話していない間に20秒ごとに見ておき、直前（1分以内）に流れていたら、すぐ止める。
-var wasPlaying=false, spSeen={v:false,t:0};
+var wasPlaying=false, spSeen={v:false,t:0,d:null};
+// wasPlaying: こちらが止めた曲がある（流し直すまで残す。話が続けて始まっても消さない）
 setInterval(function(){
   if(!spReady()||speaking) return;
-  spApi('/me/player').then(spJson).then(function(j){ if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now()}; }).catch(function(){});
+  spApi('/me/player').then(spJson).then(function(j){ if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now(),d:(j&&j.device&&j.device.id)||spSeen.d}; }).catch(function(){});
 },20000);
 function spHold(){ if(speaking) spApi('/me/player/pause',{method:'PUT'}).catch(function(){}); }
 function musicNote(){
-  wasPlaying=false;
   if(!spReady()) return;
+  if(wasPlaying){ setTimeout(spHold,0); return; } // 前の話のあと、まだ流し直せていない: 止めたままにしておく
   if(spSeen.v && Date.now()-spSeen.t<60000){ wasPlaying=true; setTimeout(spHold,0); } // 話し始め（speaking=true）のあとで
-  else spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing&&!wasPlaying){ wasPlaying=true; spHold(); } }).catch(function(){});
+  else spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing&&!wasPlaying){ wasPlaying=true; if(j.device) spSeen.d=j.device.id; spHold(); } }).catch(function(){});
 }
+var spResumeN=0;
 function musicCheck(){
   if(!spReady()||(!wasPlaying&&!spAfter)) return;
-  // 続けて次の話が始まることがあるので、少し待ってから。Spotify 側の知らせが遅れることもあるので、もう一度見る
-  [1200,6000].forEach(function(ms){ setTimeout(function(){
-    if(speaking) return;
-    if(spAfter){ var c=spAfter; spAfter=null; cue(c[0],c[1]); return; }
+  var my=++spResumeN;
+  // 続けて次の話が始まることがあるので、少し待ってから。届かないこともあるので、間をあけて何度か
+  [1200,5000,12000,25000,45000].forEach(function(ms){ setTimeout(function(){
+    if(my!==spResumeN||speaking) return;
+    if(spAfter){ var c=spAfter; spAfter=null; wasPlaying=false; cue(c[0],c[1]); return; }
+    if(!wasPlaying) return;
     spApi('/me/player').then(spJson).then(function(j){
-      if(speaking) return;
-      if(j && !j.is_playing) spApi('/me/player/play',{method:'PUT'}).catch(function(){});
-      if(j && j.is_playing) spSeen={v:true,t:Date.now()};
+      if(my!==spResumeN||speaking||!wasPlaying) return;
+      if(j && j.is_playing){ wasPlaying=false; spSeen={v:true,t:Date.now(),d:(j.device&&j.device.id)||spSeen.d}; return; }
+      var dv=(j&&j.device&&j.device.id)||spSeen.d;
+      return spApi('/me/player/play'+(dv?'?device_id='+dv:''),{method:'PUT'}).then(function(r){
+        if((r.ok||r.status===204) && my===spResumeN) wasPlaying=false;
+      });
     }).catch(function(){});
   },ms); });
 }
@@ -1097,11 +1104,14 @@ function spNote(t){ $('spState').textContent=t; }
 function flashBgm(){ ['bgmCard','menuBtn'].forEach(function(id){var e=$(id);e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash');}); }
 function renderSpotify(){
   $('spRow').hidden=!SPOTIFY_ID;
-  $('spLogin').hidden=spReady(); $('spPlayNow').hidden=!spReady();
+  $('spLogin').hidden=spReady(); $('spPlayNow').hidden=!spReady(); $('spRelink').hidden=!spReady(); $('spWho').hidden=!spReady();
+  // どのアカウントと連携しているか（音楽を流している Spotify と同じでないと、止めたり流したりできない）
+  if(spReady()) spApi('/me').then(spJson).then(function(j){ $('spWho').textContent='連携中のアカウント：'+((j&&(j.display_name||j.id))||'（不明）'); }).catch(function(){ $('spWho').textContent='連携中のアカウント：確かめられませんでした'; });
   if(!spReady()){ if(!/連携が切れました/.test($('spState').textContent)) spNote('連携すると、場面に合わせて曲が自動で切りかわります（Premium が必要）。'); }
   else if(!$('spState').textContent||/連携すると/.test($('spState').textContent)) spNote('Spotify と連携中。ふだんは「'+DRIVE_PLAYLIST.n+'」、山場では場面の曲が流れます。');
 }
 $('spLogin').onclick=spLogin;
+$('spRelink').onclick=function(){ localStorage.removeItem(SP_KEY); spLogin(); };
 $('spPlayNow').onclick=function(){ curCue=null; cue('drive',true); };
 // Spotify のログイン画面から戻ってきたとき
 (function spReturn(){
