@@ -951,6 +951,8 @@ function cueGo(name,force){
   if(speaking){ spAfter=null; wasPlaying=false; spResumeN++; }
   if(phase==='onsite' && (name==='drive'||name==='enemy'||name==='approach')) return; // 車の外
   var home=!!(name==='drive' && day===2 && M().final && MUSIC.home.length && !homeDone);
+  // 自分たちでほかの曲を流している: ドライブ用のプレイリストに替えず、その曲にもどす
+  if(name==='drive' && !force && !home && userCtx){ spUser(); return; }
   if(!force){
     // もうプレイリスト（帰り道なら帰り道の曲）: 頭から流し直さない。止まっていたら続きから
     if(name==='drive' && curCue===(home?'home':'drive')){ spKeep(); return; }
@@ -1051,17 +1053,41 @@ var wasPlaying=false, spSeen={v:false,t:0,d:null,s:false};
 // 場面の曲（開始・接近・敵・山場・エンディング・帰り道）は、話の間も止めない
 var SCENE_IDS=Object.keys(MUSIC).filter(function(k){ return k!=='drive'; }).reduce(function(a,k){ return a.concat(MUSIC[k]); },[]);
 function sceneOn(j){ return !!(j && j.item && SCENE_IDS.indexOf(j.item.id)>=0); }
+// 自分たちで選んで流している曲（アプリのプレイリストでも場面の曲でもない）を覚えておく
+var userCtx=null;
+function noteUser(j){
+  if(!j || !j.is_playing || !j.item || sceneOn(j)) return;
+  var c=j.context&&j.context.uri;
+  if(c==='spotify:playlist:'+DRIVE_PLAYLIST.id) return;
+  userCtx={uri:c||null, track:j.item.uri, pos:j.progress_ms||0, rep:j.repeat_state||'off'};
+}
+function spUser(){
+  var my=++cueN, u=userCtx; curCue='user'; cueAt=Date.now(); spWant=null; clearTimeout(backTimer);
+  spApi('/me/player').then(spJson).then(function(j){
+    if(my!==cueN) return;
+    if(j && j.is_playing && !sceneOn(j)) return; // もう自分たちの曲が流れている
+    var dv=(j&&j.device&&j.device.id)||spSeen.d, q=dv?'?device_id='+dv:'';
+    var same=j && !sceneOn(j) && (u.uri ? (j.context&&j.context.uri===u.uri) : (j.item&&j.item.uri===u.track));
+    var put=same ? spApi('/me/player/play'+q,{method:'PUT'}) // 止まっているだけ: 続きから
+      : spApi('/me/player/play'+q,{method:'PUT',body:JSON.stringify(u.uri?{context_uri:u.uri,offset:{uri:u.track},position_ms:u.pos}:{uris:[u.track],position_ms:u.pos})}).then(function(r){
+          // 曲の位置で断られたら、頭から
+          if(!r.ok && r.status!==204 && u.uri && r.status<500 && r.status!==429) return spApi('/me/player/play'+q,{method:'PUT',body:JSON.stringify({context_uri:u.uri})});
+          return r;
+        });
+    return put.then(function(){ if(!same) spApi('/me/player/repeat?state='+u.rep+q.replace('?','&'),{method:'PUT'}).catch(function(){}); });
+  }).catch(function(){ if(my===cueN) spLater('drive',true); });
+}
 // wasPlaying: こちらが止めた曲がある（流し直すまで残す。話が続けて始まっても消さない）
 setInterval(function(){
   if(!spReady()||speaking) return;
-  spApi('/me/player').then(spJson).then(function(j){ if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now(),d:(j&&j.device&&j.device.id)||spSeen.d,s:sceneOn(j)}; }).catch(function(){});
+  spApi('/me/player').then(spJson).then(function(j){ noteUser(j); if(!speaking) spSeen={v:!!(j&&j.is_playing),t:Date.now(),d:(j&&j.device&&j.device.id)||spSeen.d,s:sceneOn(j)}; }).catch(function(){});
 },20000);
 function spHold(){ if(speaking) spApi('/me/player/pause',{method:'PUT'}).catch(function(){}); }
 function musicNote(){
   if(!spReady()) return;
   if(wasPlaying){ setTimeout(spHold,0); return; } // 前の話のあと、まだ流し直せていない: 止めたままにしておく
   if(spSeen.v && Date.now()-spSeen.t<60000){ if(!spSeen.s){ wasPlaying=true; setTimeout(spHold,0); } } // 話し始め（speaking=true）のあとで
-  else spApi('/me/player').then(spJson).then(function(j){ if(j&&j.is_playing&&!wasPlaying&&!sceneOn(j)){ wasPlaying=true; if(j.device) spSeen.d=j.device.id; spHold(); } }).catch(function(){});
+  else spApi('/me/player').then(spJson).then(function(j){ noteUser(j); if(j&&j.is_playing&&!wasPlaying&&!sceneOn(j)){ wasPlaying=true; if(j.device) spSeen.d=j.device.id; spHold(); } }).catch(function(){});
 }
 var spResumeN=0;
 function musicCheck(){
