@@ -942,7 +942,8 @@ var musicOn=false, cueN=0, backTimer=null, curCue=null, cueAt=0;
 var homeDone=false; try{ homeDone=localStorage.getItem(SP_KEY+'-home')===ymdNow(); }catch(e){}
 var homeAt=0; // 帰り道の曲の何曲目まで進んだか（場面の曲で途切れたら、その曲から続ける）
 function setHomeDone(){ homeDone=true; try{ localStorage.setItem(SP_KEY+'-home',ymdNow()); }catch(e){} }
-function cue(name,force){ try{ cueGo(name,force); }catch(e){} } // 曲の不具合で物語を止めない
+// 場面の曲は流さない（旅の途中で、曲は自分たちで選ぶことにした）。メニューのボタンで頼まれたときだけ流す
+function cue(name,force,manual){ if(!manual) return; try{ cueGo(name,force); }catch(e){} } // 曲の不具合で物語を止めない
 var spAfter=null; // 話している間に来た曲の指示は、話し終えてから流す
 function cueGo(name,force){
   if(!spReady()) return;
@@ -1146,12 +1147,12 @@ function renderSpotify(){
   $('spLogin').hidden=spReady(); $('spPlayNow').hidden=!spReady(); $('spRelink').hidden=!spReady(); $('spWho').hidden=!spReady();
   // どのアカウントと連携しているか（音楽を流している Spotify と同じでないと、止めたり流したりできない）
   if(spReady()) spApi('/me').then(spJson).then(function(j){ $('spWho').textContent='連携中のアカウント：'+((j&&(j.display_name||j.id))||'（不明）'); }).catch(function(){ $('spWho').textContent='連携中のアカウント：確かめられませんでした'; });
-  if(!spReady()){ if(!/連携が切れました/.test($('spState').textContent)) spNote('連携すると、場面に合わせて曲が自動で切りかわります（Premium が必要）。'); }
-  else if(!$('spState').textContent||/連携すると/.test($('spState').textContent)) spNote('Spotify と連携中。ふだんは「'+DRIVE_PLAYLIST.n+'」、山場では場面の曲が流れます。');
+  if(!spReady()){ if(!/連携が切れました/.test($('spState').textContent)) spNote('連携すると、司令が話す間だけ曲を止めます（Premium が必要）。'); }
+  else if(!$('spState').textContent||/連携すると/.test($('spState').textContent)) spNote('Spotify と連携中。司令が話す間だけ曲を止め、話し終えたら流し直します。');
 }
 $('spLogin').onclick=spLogin;
 $('spRelink').onclick=function(){ localStorage.removeItem(SP_KEY); spLogin(); };
-$('spPlayNow').onclick=function(){ curCue=null; cue('drive',true); };
+$('spPlayNow').onclick=function(){ curCue=null; cue('drive',true,true); };
 // Spotify のログイン画面から戻ってきたとき
 (function spReturn(){
   var q=new URLSearchParams(location.search), code=q.get('code'), v=localStorage.getItem(SP_KEY+'-v');
