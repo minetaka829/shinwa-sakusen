@@ -1089,8 +1089,16 @@ function spDevice(quiet){
     var ds=(j.devices||[]).filter(function(x){ return !x.is_restricted && (x.type==='Smartphone'||x.type==='Automobile'); });
     var ph=ds.filter(function(x){ return x.type==='Smartphone'; });
     var dv=ph.filter(function(x){return x.is_active;})[0]||ph[0]||ds.filter(function(x){return x.is_active;})[0]||ds[0];
-    if(!dv){
-      spNote('Spotify のアプリが見つかりません。一度 Spotify を開いてください。'); flashBgm();
+    if(dv) return dv;
+    // 端末の一覧に出てこなくても、いま再生先になっている端末があれば、それを使う（iPhone で一覧が空になることがある）
+    var seen=(j.devices||[]).map(function(x){ return x.type; }).join('・')||'なし';
+    return spApi('/me/player').then(spJson).catch(function(){ return null; }).then(function(p){
+      var d=p&&p.device;
+      return (d && d.id && d.type!=='Computer' && !d.is_restricted)?d:{none:true,seen:seen};
+    });
+  }).then(function(dv){
+    if(dv.none){
+      spNote('Spotify のアプリが見つかりません（見えた端末：'+dv.seen+'）。一度 Spotify を開いてください。'); flashBgm();
       // 声で言うのは30分に1回まで。司令がいないあいだは言わない
       if(!quiet && running && !muted() && Date.now()-(spDevice.told||0)>30*60000){ spDevice.told=Date.now(); say(LINES.spNoDevice,{queue:true}); }
       return null;
