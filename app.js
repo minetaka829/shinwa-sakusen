@@ -764,7 +764,7 @@ function openReport(){
     if(un.length) html+='<section><h3>未分類（撮った場所と時刻が分からなかった写真）</h3><ul><li><span class="mk"></span><span class="ph">'+un.map(function(p){return '<img alt="" src="'+photoUrl(reportUrls,p.blob)+'">';}).join('')+'</span></li></ul></section>';
     var none=!html;
     $('reportSave').hidden=$('reportPrint').hidden=none;
-    $('reportBody').innerHTML=html||'<p class="small">まだ記録はありません。</p>'; $('report').hidden=false; if(!none) prepareReport(); preparePhotos(ps);
+    $('reportBody').innerHTML=html||'<p class="small">まだ記録はありません。</p>'; $('report').hidden=false; if(!none) prepareReport(); preparePhotos(ps); prepareRecord(ps);
   });
 }
 // このアプリで撮った写真を、iPhone の写真に残す（取りこんだ写真は、もともと写真にあるので除く）。
@@ -780,6 +780,24 @@ function preparePhotos(ps){
   photoBatches=[]; for(var i=0;i<files.length;i+=20) photoBatches.push(files.slice(i,i+20));
   photoAt=0; photoLabel();
 }
+// 旅の記録をまるごと1つのファイルに（記録ページで取りこむ）。iOS は押した直後でないと共有できないので、報告書を開いたときに作っておく
+var recFile=null;
+function blobUrl(b){ return new Promise(function(ok){ var r=new FileReader(); r.onload=function(){ ok(r.result); }; r.onerror=function(){ ok(null); }; r.readAsDataURL(b); }); }
+function prepareRecord(ps){
+  recFile=null; var b=$('recSave'); b.hidden=!ps.length&&!Object.keys(ST.at||{}).length; $('recState').hidden=b.hidden; if(b.hidden) return;
+  b.disabled=true; b.textContent='記録をまとめています…';
+  Promise.all(ps.map(function(p){ return blobUrl(p.blob).then(function(u){ return {day:p.day,i:p.i,time:p.time,imp:p.imp||0,data:u}; }); })).then(function(list){
+    var rec={app:'shinwa-sakusen',v:1,made:Date.now(),bossName:ST.bossName||'',at:ST.at||{},done:ST.done||{},skipped:ST.skipped||{},km:ST.km||{},
+      photos:list.filter(function(x){ return x.data; })};
+    recFile=new File([JSON.stringify(rec)],'神話の国-記録.json',{type:'application/json'});
+    b.disabled=false; b.textContent='旅の記録をまるごと書き出す（写真'+rec.photos.length+'枚）';
+  });
+}
+$('recSave').onclick=function(){
+  if(!recFile) return; var b=this;
+  if(navigator.canShare&&navigator.canShare({files:[recFile]})) navigator.share({files:[recFile],title:'神話の国の記録'}).catch(function(e){ if(e&&e.name!=='AbortError') b.textContent='もう一度押してください'; });
+  else { var a=document.createElement('a'); a.href=URL.createObjectURL(recFile); a.download=recFile.name; a.click(); }
+};
 $('photoSave').onclick=function(){
   if(photoAt>=photoBatches.length) photoAt=0;
   var batch=photoBatches[photoAt], b=this; if(!batch) return;
